@@ -146,7 +146,7 @@ jobs:
             echo "${NOTES}"
             echo ""
             echo "### 发布资产 / Release Assets"
-            echo "- \`ChatGPT-proxy-${RELEASE_TAG}-win-x64.zip\`：Full 完整版（Agy-Proxy 风格左侧边栏 WebUI 控制台 + Edge App 窗口 + 系统托盘 + CLI + 离线向导 + 体检工具）"
+            echo "- \`ChatGPT-proxy-${RELEASE_TAG}-win-x64.zip\`：Full 完整版（桌面图形控制台 + 系统托盘 + CLI + 离线向导 + 体检工具）"
             echo "- \`ChatGPT-proxy-${RELEASE_TAG}-lite-win-x64.zip\`：Lite 精简版（单次无驻留启动器，不改写系统设置/快捷方式/TOML）"
             echo "- \`ChatGPT-proxy-${RELEASE_TAG}-portable-cli-x64.zip\`：便携 CLI 版（含 \`portable.flag\`，配置与日志保存在同目录）"
             echo "- \`SHA256SUMS.txt\`：SHA256 完整性校验清单"
