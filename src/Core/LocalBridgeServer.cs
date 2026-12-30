@@ -386,7 +386,10 @@ namespace ChatGptProxy.Core
                         break;
                     }
                     RegisterClient(client);
-                    ThreadPool.QueueUserWorkItem(HandleClientWorkItem, new ClientWorkItem(client, myGen));
+                    Thread clientThread = new Thread(HandleClientWorkItem);
+                    clientThread.IsBackground = true;
+                    clientThread.Name = "LocalBridgeClient";
+                    clientThread.Start(new ClientWorkItem(client, myGen));
                 }
                 catch (SocketException)
                 {
@@ -985,16 +988,19 @@ namespace ChatGptProxy.Core
 
         private void RelayBidirectional(TcpClient client, NetworkStream clientStream, TcpClient upstream, NetworkStream upstreamStream)
         {
-            Task upstreamToClient = Task.Run(delegate
+            Thread upstreamToClient = new Thread((ThreadStart)delegate
             {
                 PumpStream(upstreamStream, clientStream, upstream, client, false);
             });
+            upstreamToClient.IsBackground = true;
+            upstreamToClient.Name = "LocalBridgePumpIn";
+            upstreamToClient.Start();
 
             PumpStream(clientStream, upstreamStream, client, upstream, true);
 
             try
             {
-                upstreamToClient.Wait();
+                upstreamToClient.Join();
             }
             catch (Exception)
             {

@@ -407,9 +407,28 @@ Write-Output 'HIGH_RISK_GUARD_OK'
 
         $obj = $rawJson | ConvertFrom-Json
         Assert-True ($null -ne $obj.ChatGpt) "Missing ChatGpt field"
-        Assert-True ($obj.ChatGpt.IsInstalled -eq $true) "Expected real OpenAI.Codex MSIX detected"
-        Assert-Equal "msix" $obj.ChatGpt.InstallType "Expected msix install type"
-        Assert-True ($obj.ChatGpt.PackageFullName -like "OpenAI.Codex_*") "Expected OpenAI.Codex_* package"
+        if ($env:GITHUB_ACTIONS -ne "true") {
+            Assert-True ($obj.ChatGpt.IsInstalled -eq $true) "Expected real OpenAI.Codex MSIX detected"
+            Assert-Equal "msix" $obj.ChatGpt.InstallType "Expected msix install type"
+            Assert-True ($obj.ChatGpt.PackageFullName -like "OpenAI.Codex_*") "Expected OpenAI.Codex_* package"
+        } else {
+            Assert-True ($obj.ChatGpt.InstallType -in @("msix", "standalone", "none")) "Unexpected InstallType on CI: $($obj.ChatGpt.InstallType)"
+            $dummyApp = Join-Path $inspectDir "ChatGPT.exe"
+            [System.IO.File]::WriteAllBytes($dummyApp, [byte[]](0x4D, 0x5A, 0x00, 0x00))
+            $cfgStandalone = '{"version":1,"proxy":{"enabled":false,"type":"http","host":"127.0.0.1","port":7897},"launch":{"custom_exe_path":"' + $dummyApp.Replace('\', '\\') + '"},"guard":{"kill_switch":true}}'
+            [System.IO.File]::WriteAllText((Join-Path $inspectDir "config.json"), $cfgStandalone, (New-Object System.Text.UTF8Encoding($false)))
+            $rCi = Invoke-ExternalPsFile -FilePath $doctorPath `
+                -Arguments @("-Action", "Inspect", "-Lite", "-InstallDir", $inspectDir, "-Json") `
+                -EnvOverrides @{ "CODEX_HOME" = $codexSandbox }
+            Assert-True ($rCi.ExitCode -eq 0 -or $rCi.ExitCode -eq 1) "CI standalone doctor inspect failed"
+            $ciObj = $rCi.StdOut.Trim() | ConvertFrom-Json
+            Assert-True ($ciObj.ChatGpt.IsInstalled -eq $true) "CI doctor must detect ChatGPT target"
+            if ($obj.ChatGpt.InstallType -eq "none") {
+                Assert-Equal "standalone" $ciObj.ChatGpt.InstallType "CI doctor expected standalone install type when MSIX absent"
+            } else {
+                Assert-True ($ciObj.ChatGpt.InstallType -in @("standalone", "msix")) "CI doctor expected standalone or msix install type"
+            }
+        }
         Assert-True ($obj.Checks.Count -ge 5) "Expected at least 5 diagnostic checks"
     }
 

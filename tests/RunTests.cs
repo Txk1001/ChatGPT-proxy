@@ -1083,14 +1083,24 @@ namespace ChatGptProxy.Tests
 
         private static void TestChatGptLocatorRealDetectionAndModes()
         {
+            bool isCi = string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.OrdinalIgnoreCase);
             ChatGptInstallInfo realInfo = ChatGptLocator.Detect("");
             AssertTrue(realInfo != null, "Detect returned info");
-            AssertTrue(realInfo.IsInstalled, "Expected OpenAI.Codex MSIX installed on this Windows host");
-            AssertEqual("msix", realInfo.InstallType, "Expected msix install type");
-            AssertContains(realInfo.PackageFullName, "OpenAI.Codex_", "PackageFullName starts with OpenAI.Codex_");
-            AssertContains(realInfo.AppUserModelId, "!App", "AppUserModelId contains !App");
-            AssertTrue(!string.IsNullOrEmpty(realInfo.PackageFamilyName), "PackageFamilyName non-empty");
-            AssertTrue(!string.IsNullOrEmpty(realInfo.InstallLocation), "InstallLocation non-empty");
+            if (!isCi)
+            {
+                AssertTrue(realInfo.IsInstalled, "Expected OpenAI.Codex MSIX installed on this Windows host");
+                AssertEqual("msix", realInfo.InstallType, "Expected msix install type");
+                AssertContains(realInfo.PackageFullName, "OpenAI.Codex_", "PackageFullName starts with OpenAI.Codex_");
+                AssertContains(realInfo.AppUserModelId, "!App", "AppUserModelId contains !App");
+                AssertTrue(!string.IsNullOrEmpty(realInfo.PackageFamilyName), "PackageFamilyName non-empty");
+                AssertTrue(!string.IsNullOrEmpty(realInfo.InstallLocation), "InstallLocation non-empty");
+            }
+            else
+            {
+                AssertTrue(
+                    realInfo.InstallType == "msix" || realInfo.InstallType == "standalone" || realInfo.InstallType == "none",
+                    "Valid InstallType on CI");
+            }
 
             // Custom standalone exe path detection
             string tempDir = CreateSubDir("locator-dummy");
@@ -1104,8 +1114,15 @@ namespace ChatGptProxy.Tests
 
             // Verify mode == "msix" is NOT hijacked by custom_exe_path
             ChatGptInstallInfo forcedMsix = ChatGptLocator.DetectWithMode(dummyExe, "msix");
-            AssertTrue(forcedMsix.IsInstalled, "forced msix mode finds OpenAI.Codex");
-            AssertEqual("msix", forcedMsix.InstallType, "forced msix mode must not be hijacked by custom_exe_path");
+            if (!isCi)
+            {
+                AssertTrue(forcedMsix.IsInstalled, "forced msix mode finds OpenAI.Codex");
+            }
+            AssertTrue(forcedMsix.InstallType != "standalone", "forced msix mode must not be hijacked by custom_exe_path");
+            if (forcedMsix.IsInstalled)
+            {
+                AssertEqual("msix", forcedMsix.InstallType, "installed forced msix has InstallType=msix");
+            }
         }
 
         private static void TestCodexConfigFixerCasesAndNoBom()
@@ -1237,6 +1254,7 @@ namespace ChatGptProxy.Tests
 
         private static void TestDoctorServiceInIsolatedSandbox()
         {
+            bool isCi = string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.OrdinalIgnoreCase);
             string home = CreateSubDir("doctor-home");
             string codexDir = CreateSubDir("doctor-codex");
             string prevHome = Environment.GetEnvironmentVariable("CHATGPT_PROXY_HOME");
@@ -1250,9 +1268,17 @@ namespace ChatGptProxy.Tests
                 cfg.proxy.enabled = false;
                 cfg.guard.kill_switch = true; // Avoids live external network dependency while verifying full diagnostics flow
 
+                if (isCi)
+                {
+                    string dummyDir = CreateSubDir("doctor-dummy-app");
+                    string dummyExe = Path.Combine(dummyDir, "ChatGPT.exe");
+                    File.WriteAllBytes(dummyExe, new byte[] { 0x4D, 0x5A, 0x00, 0x00 });
+                    cfg.launch.custom_exe_path = dummyExe;
+                }
+
                 DoctorReport report = DoctorService.RunDiagnostics(cfg, false);
                 AssertTrue(report != null, "DoctorReport not null");
-                AssertTrue(report.ChatGpt != null && report.ChatGpt.IsInstalled, "Doctor detected OpenAI.Codex");
+                AssertTrue(report.ChatGpt != null && report.ChatGpt.IsInstalled, "Doctor detected ChatGPT target");
                 AssertTrue(report.CodexConfig != null && !report.CodexConfig.Exists, "Doctor inspected isolated CODEX_HOME");
                 AssertTrue(report.Checks != null && report.Checks.Count >= 6, "Doctor produced >= 6 checks");
                 AssertTrue(report.OverallStatus == "warn" || report.OverallStatus == "ok", "OverallStatus valid without fail");
@@ -1586,7 +1612,7 @@ namespace ChatGptProxy.Tests
                         {
                             _clients.Add(c);
                         }
-                        ThreadPool.QueueUserWorkItem(delegate(object state)
+                        Thread clientThread = new Thread(delegate(object state)
                         {
                             TcpClient client = (TcpClient)state;
                             try
@@ -1604,7 +1630,9 @@ namespace ChatGptProxy.Tests
                                 }
                                 try { client.Close(); } catch (Exception) { }
                             }
-                        }, c);
+                        });
+                        clientThread.IsBackground = true;
+                        clientThread.Start(c);
                     }
                     catch (Exception)
                     {

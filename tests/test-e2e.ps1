@@ -261,18 +261,31 @@ try {
             Assert-Equal $true ([bool]$detectObj.Success) "CLI --detect Success must be true"
             Assert-Equal "detect" ([string]$detectObj.Command) "CLI --detect Command must be detect"
             Assert-True ($null -ne $detectObj.ChatGpt) "CLI --detect must include ChatGpt object"
-            Assert-True ($detectObj.ChatGpt.IsInstalled -eq $true) "CLI --detect must detect OpenAI.Codex on this host"
-            Assert-Equal "msix" $detectObj.ChatGpt.InstallType "Expected msix install type"
-            Assert-True ($detectObj.ChatGpt.PackageFullName -like "OpenAI.Codex_*") "Expected OpenAI.Codex_*"
+            Assert-True ($null -ne $detectObj.ChatGpt) "CLI --detect must include ChatGpt object"
+            if ($env:GITHUB_ACTIONS -ne "true") {
+                Assert-True ($detectObj.ChatGpt.IsInstalled -eq $true) "CLI --detect must detect OpenAI.Codex on this host"
+                Assert-Equal "msix" $detectObj.ChatGpt.InstallType "Expected msix install type"
+                Assert-True ($detectObj.ChatGpt.PackageFullName -like "OpenAI.Codex_*") "Expected OpenAI.Codex_*"
+            } else {
+                Assert-True ($detectObj.ChatGpt.InstallType -in @("msix", "standalone", "none")) "CLI --detect valid InstallType on CI"
+            }
 
             # 3. --doctor --json (with kill_switch config to keep test offline-safe)
-            [System.IO.File]::WriteAllText((Join-Path $homeSandbox "config.json"), '{"version":1,"proxy":{"enabled":false},"guard":{"kill_switch":true}}', (New-Object System.Text.UTF8Encoding($false)))
+            $dummyCiExe = Join-Path $script:TempRoot "ci-dummy-chatgpt\ChatGPT.exe"
+            if ($env:GITHUB_ACTIONS -eq "true") {
+                New-Item -ItemType Directory -Path (Split-Path -Parent $dummyCiExe) -Force | Out-Null
+                [System.IO.File]::WriteAllBytes($dummyCiExe, [byte[]](0x4D, 0x5A, 0x00, 0x00))
+                $docCfgJson = '{"version":1,"proxy":{"enabled":false},"launch":{"custom_exe_path":"' + $dummyCiExe.Replace('\', '\\') + '"},"guard":{"kill_switch":true}}'
+            } else {
+                $docCfgJson = '{"version":1,"proxy":{"enabled":false},"guard":{"kill_switch":true}}'
+            }
+            [System.IO.File]::WriteAllText((Join-Path $homeSandbox "config.json"), $docCfgJson, (New-Object System.Text.UTF8Encoding($false)))
             $rDoc = Invoke-ProcessCaptured -FilePath $cliExe -Arguments @("--doctor", "--json") -EnvOverrides $envIso
             Assert-True ($rDoc.ExitCode -eq 0 -or $rDoc.ExitCode -eq 1) "CLI --doctor --json unexpected exit code $($rDoc.ExitCode)"
             $docJson = $rDoc.StdOut.Trim()
             Assert-True ($docJson.StartsWith("{") -and $docJson.EndsWith("}")) "CLI --doctor --json stdout must be pure JSON"
             $docObj = $docJson | ConvertFrom-Json
-            Assert-True ($docObj.ChatGpt.IsInstalled -eq $true) "CLI --doctor detected OpenAI.Codex"
+            Assert-True ($docObj.ChatGpt.IsInstalled -eq $true) "CLI --doctor detected ChatGPT target"
             Assert-True ($docObj.Checks.Count -ge 6) "CLI --doctor returned >= 6 checks"
 
             # 4. --test against closed port -> exit 1 + valid JSON
@@ -293,7 +306,7 @@ try {
                 -EnvOverrides $envIso -TimeoutMs 30000
             Assert-True ($rPsDoc.ExitCode -eq 0 -or $rPsDoc.ExitCode -eq 1) "Extracted doctor.ps1 failed ($($rPsDoc.ExitCode)): $($rPsDoc.StdErr)"
             $psDocObj = $rPsDoc.StdOut.Trim() | ConvertFrom-Json
-            Assert-True ($psDocObj.ChatGpt.IsInstalled -eq $true) "Extracted doctor.ps1 detected OpenAI.Codex"
+            Assert-True ($psDocObj.ChatGpt.IsInstalled -eq $true) "Extracted doctor.ps1 detected ChatGPT target"
             # 7. Real black-box background bridge process Kill Switch test (--bridge --listen-port 0 --json)
             $bridgeHome = Join-Path $script:TempRoot "cli-bridge-ks"
             New-Item -ItemType Directory -Path $bridgeHome -Force | Out-Null
@@ -392,9 +405,13 @@ try {
             $obj = $rDetect.StdOut.Trim() | ConvertFrom-Json
             Assert-Equal $true ([bool]$obj.Success) "Portable CLI --detect Success must be true"
             Assert-True ($null -ne $obj.ChatGpt) "Portable CLI --detect must include ChatGpt"
-            Assert-True ($obj.ChatGpt.IsInstalled -eq $true) "Portable CLI detected OpenAI.Codex"
-            Assert-Equal "msix" $obj.ChatGpt.InstallType "Portable CLI expected msix install type"
-            Assert-True ($obj.ChatGpt.PackageFullName -like "OpenAI.Codex_*") "Portable CLI expected OpenAI.Codex_*"
+            if ($env:GITHUB_ACTIONS -ne "true") {
+                Assert-True ($obj.ChatGpt.IsInstalled -eq $true) "Portable CLI detected OpenAI.Codex"
+                Assert-Equal "msix" $obj.ChatGpt.InstallType "Portable CLI expected msix install type"
+                Assert-True ($obj.ChatGpt.PackageFullName -like "OpenAI.Codex_*") "Portable CLI expected OpenAI.Codex_*"
+            } else {
+                Assert-True ($obj.ChatGpt.InstallType -in @("msix", "standalone", "none")) "Portable CLI valid InstallType on CI"
+            }
             Assert-Equal ([System.IO.Path]::GetFullPath($extractPort).TrimEnd('\')) ([System.IO.Path]::GetFullPath([string]$obj.DataDirectory).TrimEnd('\')) "Portable CLI must resolve DataDirectory to portable.flag dir"
         }
 
@@ -420,6 +437,13 @@ try {
             $envIso = @{ "CHATGPT_PROXY_HOME" = $liteHome; "CODEX_HOME" = $codexSandbox }
 
             $liteExe = Join-Path $extractLite "ChatGPTProxyLite.exe"
+            if ($env:GITHUB_ACTIONS -eq "true") {
+                $dummyLiteApp = Join-Path $script:TempRoot "ci-dummy-lite\ChatGPT.exe"
+                New-Item -ItemType Directory -Path (Split-Path -Parent $dummyLiteApp) -Force | Out-Null
+                [System.IO.File]::WriteAllBytes($dummyLiteApp, [byte[]](0x4D, 0x5A, 0x00, 0x00))
+                $liteCiCfg = '{"version":1,"proxy":{"enabled":true,"type":"http","host":"127.0.0.1","port":7897},"launch":{"custom_exe_path":"' + $dummyLiteApp.Replace('\', '\\') + '"}}'
+                [System.IO.File]::WriteAllText((Join-Path $liteHome "config.json"), $liteCiCfg, (New-Object System.Text.UTF8Encoding($false)))
+            }
             $rHelp = Invoke-ProcessCaptured -FilePath $liteExe -Arguments @("--help") -EnvOverrides $envIso -TimeoutMs 8000
             Assert-Equal 0 $rHelp.ExitCode ("ChatGPTProxyLite.exe --help failed: $($rHelp.StdErr)")
 
@@ -437,7 +461,7 @@ try {
                 Assert-True ($null -ne $dryObj.PSObject.Properties[$isoProp]) "Lite --dry-run --json missing property $isoProp"
                 Assert-Equal $false ([bool]$dryObj.$isoProp) "Lite $isoProp must be false"
             }
-            Assert-True ($dryObj.ChatGpt.IsInstalled -eq $true) "Lite --dry-run --json detected OpenAI.Codex"
+            Assert-True ($dryObj.ChatGpt.IsInstalled -eq $true) "Lite --dry-run --json detected ChatGPT target"
             Assert-True ($dryObj.ChromiumArgs -match '--proxy-server=') "Lite --dry-run --json ChromiumArgs includes --proxy-server"
 
             $rBadLite = Invoke-ProcessCaptured -FilePath $liteExe -Arguments @("--unknown-lite-flag") -EnvOverrides $envIso -TimeoutMs 8000
@@ -449,7 +473,7 @@ try {
                 -EnvOverrides $envIso -TimeoutMs 30000
             Assert-True ($rDoc.ExitCode -eq 0 -or $rDoc.ExitCode -eq 1) "Lite doctor.ps1 failed"
             $docObj = $rDoc.StdOut.Trim() | ConvertFrom-Json
-            Assert-True ($docObj.ChatGpt.IsInstalled -eq $true) "Lite doctor.ps1 detected OpenAI.Codex"
+            Assert-True ($docObj.ChatGpt.IsInstalled -eq $true) "Lite doctor.ps1 detected ChatGPT target"
         }
     } else {
         Invoke-E2eTest -Name "Test-E2E-LiteOutputSmoke" -Body {
