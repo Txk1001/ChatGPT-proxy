@@ -39,6 +39,7 @@ Windows 版 ChatGPT 桌面端（尤其是 Microsoft Store 分发的 MSIX 包 `Op
 
 **ChatGPT-proxy** 专为解决上述问题而设计（纯 C# 5 / .NET Framework 4.8 零外部依赖，Windows 10/11 开箱即用）：
 
+- **Agy-Proxy 风格左侧边栏 WebUI 控制台（v1.1.0）**：`ChatGPTProxy.exe` 托管本地 `HttpListener` 服务并拉起 **Microsoft Edge `--app` 无边框独立窗口**（辅以系统托盘常驻），集配置、端口扫描、TLS 测速、实时隧道日志与一键启动于一体；
 - 通过 Windows COM `IApplicationActivationManager` 精准激活 `OpenAI.Codex` MSIX（自动适应 Store 更新后的版本号）及独立版 `ChatGPT.exe`；
 - 内置单端口多协议本地透明代理桥（同时识别入站 `HTTP CONNECT` 与 `SOCKS5`，向上游转发支持 **SOCKS5 RFC 1929 认证** / **HTTP Basic 认证**）；
 - 支持 **Kill Switch 防直连熔断**：上游代理禁用或断开时保持桥接端口监听并立即返回 `503` / `SOCKS5 0x01`，绝不允许客户端 fallback 直连；
@@ -100,7 +101,7 @@ Windows 版 ChatGPT 桌面端（尤其是 Microsoft Store 分发的 MSIX 包 `Op
 | `-ProxyHost <主机>` | 手动指定上游代理地址（默认 `127.0.0.1`） |
 | `-ProxyPort <端口>` | 手动指定上游代理端口（默认自动探测本机端口） |
 | `-ProxyType http\|socks5` | 手动指定上游代理协议（默认自动探测区分） |
-| `-Version <版本>` | 安装指定版本（如 `1.0.0`，默认自动解析最新 Release） |
+| `-Version <版本>` | 安装指定版本（如 `1.1.0`，默认自动解析最新 Release） |
 | `-InstallDir <目录>` | 自定义安装目录（默认 `%LOCALAPPDATA%\ChatGPT-proxy`） |
 | `-Lite` | 只装 Lite 精简版（不改环境变量、系统代理、快捷方式与 Codex TOML） |
 | `-Uninstall` | 完全卸载：恢复快捷方式 / 环境变量 / 系统代理备份并清理程序（保留 `config.json`） |
@@ -114,7 +115,7 @@ Windows 版 ChatGPT 桌面端（尤其是 Microsoft Store 分发的 MSIX 包 `Op
 
 | 发布资产 | 内容与适用场景 |
 |:--|:--|
-| `ChatGPT-proxy-vX-win-x64.zip` | **Full 完整版**：`ChatGPTProxy.exe`（图形控制台 + 托盘）、`ChatGPTProxyCli.exe`、`START-HERE.html`、`doctor.ps1`、`doctor.bat`、`setup.bat`、`config.example.json` |
+| `ChatGPT-proxy-vX-win-x64.zip` | **Full 完整版**：`ChatGPTProxy.exe`（Agy-Proxy 风格左侧边栏 WebUI 控制台 + Edge App 窗口 + 系统托盘）、`ChatGPTProxyCli.exe`、`START-HERE.html`、`doctor.ps1`、`doctor.bat`、`setup.bat`、`config.example.json` |
 | `ChatGPT-proxy-vX-lite-win-x64.zip` | **Lite 精简版**：`ChatGPTProxyLite.exe`（无驻留单次启动器）、`START-HERE.html`、`doctor.ps1`、`doctor.bat`、`config.example.json` |
 | `ChatGPT-proxy-vX-portable-cli-x64.zip` | **便携 CLI 版**：`ChatGPTProxyCli.exe` + `portable.flag` + 体检与配置向导（配置与日志保存在同目录） |
 | `SHA256SUMS.txt` | 所有压缩包的 SHA256 校验清单 |
@@ -144,7 +145,7 @@ Windows 版 ChatGPT 桌面端（尤其是 Microsoft Store 分发的 MSIX 包 `Op
 
 详见 [docs/lite-build.md](docs/lite-build.md)：
 
-- **Full 完整版**：适合日常主力使用，带系统托盘 GUI、实时隧道连接日志、一键 20 秒登录系统代理窗口、Kill Switch 开关、Codex 配置修复及桌面快捷方式管理。
+- **Full 完整版**：适合日常主力使用，提供 **Agy-Proxy 风格左侧边栏 WebUI 控制台**（`ChatGPTProxy.exe` 内置 `HttpListener` + Edge `--app` 无边框独立窗口 + 系统托盘），集成实时隧道日志、一键 20 秒登录系统代理窗口、Kill Switch 开关、Codex 配置修复及桌面快捷方式管理。
 - **Lite 精简版**：适合受控环境或临时使用，**绝不修改用户环境变量、系统代理、桌面快捷方式或 `~/.codex/config.toml`**；拉起 ChatGPT 后托管本地代理桥，待 ChatGPT 退出即自动退出。
 
 ---
@@ -189,7 +190,7 @@ Windows 版 ChatGPT 桌面端（尤其是 Microsoft Store 分发的 MSIX 包 `Op
 }
 ```
 
-> 离线包内的 `START-HERE.html` 提供纯静态可视化配置表单，可直接导出规范的 `config.json`。
+> 运行 `ChatGPTProxy.exe` 会直接打开内置 `HttpListener` 驱动的 **Agy-Proxy 风格左侧边栏 WebUI 控制台**（Edge `--app` 无边框窗口）在线修改并热保存配置；离线包内的 `START-HERE.html` 亦可脱离主程序以纯静态模式打开并导入/导出 `config.json`。
 
 ---
 

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -6,6 +7,8 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
+using System.Web.Script.Serialization;
+using ChatGptProxy.App;
 using ChatGptProxy.Core;
 
 namespace ChatGptProxy.Tests
@@ -61,6 +64,13 @@ namespace ChatGptProxy.Tests
                     TestCodexConfigFixerCasesAndNoBom,
                     TestTempSystemProxyGuardAndShortcutManagerSafeBoundaries,
                     TestDoctorServiceInIsolatedSandbox
+                });
+
+                RunSuite("Test Suite 4: LocalWebUiServer & ConsoleAssets", new Action[]
+                {
+                    TestConsoleAssetsHtmlSecurityAndSidebarStructure,
+                    TestLocalWebUiServerSecurityHeadersAndAuthDefense,
+                    TestLocalWebUiServerApiCrudHotReloadAndActions
                 });
             }
             finally
@@ -1288,6 +1298,437 @@ namespace ChatGptProxy.Tests
                 RestoreEnvVar("CHATGPT_PROXY_HOME", prevHome);
                 RestoreEnvVar("CODEX_HOME", prevCodex);
             }
+        }
+
+        // ===================================================================
+        // Test Suite 4: LocalWebUiServer & ConsoleAssets
+        // ===================================================================
+
+        private static void TestConsoleAssetsHtmlSecurityAndSidebarStructure()
+        {
+            string html = ConsoleAssets.GetIndexHtml();
+            AssertTrue(!string.IsNullOrWhiteSpace(html), "ConsoleAssets HTML must not be empty");
+            AssertContains(html, "<!DOCTYPE html>", "HTML doctype present");
+            AssertContains(html, "</html>", "HTML closing tag present");
+
+            // Zero external CDN / URL references
+            AssertTrue(html.IndexOf("http://", StringComparison.OrdinalIgnoreCase) < 0, "HTML must not contain http:// URLs");
+            AssertTrue(html.IndexOf("https://", StringComparison.OrdinalIgnoreCase) < 0, "HTML must not contain https:// URLs");
+            AssertTrue(html.IndexOf("<script src=", StringComparison.OrdinalIgnoreCase) < 0, "HTML must not load external scripts");
+            AssertTrue(html.IndexOf("<link rel=\"stylesheet\"", StringComparison.OrdinalIgnoreCase) < 0, "HTML must not load external stylesheets");
+
+            // No hardcoded token; reads ?token= and strips from history
+            AssertContains(html, "urlParams.get(\"token\")", "HTML reads token from query string");
+            AssertContains(html, "history.replaceState", "HTML strips token from URL bar via history.replaceState");
+            AssertContains(html, "function escapeHtml(", "HTML implements escapeHtml XSS helper");
+            AssertContains(html, "escapeHtml(", "HTML invokes escapeHtml when rendering dynamic fields");
+
+            // Agy-Proxy style left sidebar navigation & key controls
+            AssertContains(html, "class=\"toc\" id=\"tocNav\"", "Left sidebar tocNav present");
+            AssertContains(html, "id=\"sec-proxy\"", "Proxy section present");
+            AssertContains(html, "id=\"sec-bridge\"", "Bridge & Guard section present");
+            AssertContains(html, "id=\"sec-launch\"", "Launch & Shortcuts section present");
+            AssertContains(html, "id=\"sec-doctor\"", "Diagnostics section present");
+            AssertContains(html, "id=\"sec-logs\"", "Live Logs section present");
+            AssertContains(html, "id=\"statusBand\"", "Statusband chips present");
+            AssertContains(html, "id=\"jsonDrawer\"", "JSON drawer present");
+            AssertContains(html, "7890", "Preset 7890 present");
+            AssertContains(html, "7897", "Preset 7897 present");
+            AssertContains(html, "10808", "Preset 10808 present");
+            AssertContains(html, "1080", "Preset 1080 present");
+            AssertContains(html, "SOCKS5", "SOCKS5 segmented option present");
+        }
+
+        private static void TestLocalWebUiServerSecurityHeadersAndAuthDefense()
+        {
+            string home = CreateSubDir("webui-sec-home");
+            string codexDir = CreateSubDir("webui-sec-codex");
+            string prevHome = Environment.GetEnvironmentVariable("CHATGPT_PROXY_HOME");
+            string prevCodex = Environment.GetEnvironmentVariable("CODEX_HOME");
+
+            try
+            {
+                Environment.SetEnvironmentVariable("CHATGPT_PROXY_HOME", home);
+                Environment.SetEnvironmentVariable("CODEX_HOME", codexDir);
+
+                using (LocalBridgeServer bridge = new LocalBridgeServer())
+                using (LocalWebUiServer webUi = new LocalWebUiServer(bridge))
+                {
+                    webUi.Start(0);
+                    AssertTrue(webUi.IsRunning, "WebUI server started");
+                    AssertTrue(webUi.ListenPort > 0, "WebUI assigned port > 0");
+                    AssertEqual(64, webUi.AuthToken.Length, "AuthToken is 32-byte hex (64 chars)");
+
+                    string validHost = string.Format("127.0.0.1:{0}", webUi.ListenPort);
+
+                    // 1. GET / -> 200, Cache-Control: no-store, X-Content-Type-Options: nosniff, body excludes AuthToken
+                    RawHttpResult rootResp = SendRawLoopbackHttp(
+                        webUi.ListenPort, "GET", "/", validHost, null, null, null, null);
+                    AssertEqual(200, rootResp.StatusCode, "GET / must return 200");
+                    AssertContains(GetHeaderValue(rootResp.Headers, "Cache-Control"), "no-store", "GET / Cache-Control contains no-store");
+                    AssertEqual("nosniff", GetHeaderValue(rootResp.Headers, "X-Content-Type-Options"), "GET / X-Content-Type-Options is nosniff");
+                    AssertNotContains(rootResp.Body, webUi.AuthToken, "GET / HTML body must never contain AuthToken");
+                    AssertContains(rootResp.Body, "id=\"tocNav\"", "GET / returns sidebar HTML");
+
+                    // 2. Missing X-CGP-Token -> 403
+                    RawHttpResult noTok = SendRawLoopbackHttp(
+                        webUi.ListenPort, "GET", "/api/state", validHost, null, null, null, null);
+                    AssertEqual(403, noTok.StatusCode, "GET /api/state without token must return 403");
+
+                    // 3. Wrong X-CGP-Token -> 403
+                    RawHttpResult badTok = SendRawLoopbackHttp(
+                        webUi.ListenPort, "GET", "/api/state", validHost, null, null, new string('0', 64), null);
+                    AssertEqual(403, badTok.StatusCode, "GET /api/state with wrong token must return 403");
+
+                    // 4. Forged Host: evil.com (even with valid token) -> 403
+                    RawHttpResult badHost = SendRawLoopbackHttp(
+                        webUi.ListenPort, "GET", "/api/state", "evil.com", null, null, webUi.AuthToken, null);
+                    AssertEqual(403, badHost.StatusCode, "GET /api/state with forged Host must return 403");
+
+                    // 5. Forged Origin: http://evil.com (even with valid token & Host) -> 403
+                    RawHttpResult badOrigin = SendRawLoopbackHttp(
+                        webUi.ListenPort, "GET", "/api/state", validHost, "http://evil.com", null, webUi.AuthToken, null);
+                    AssertEqual(403, badOrigin.StatusCode, "GET /api/state with forged Origin must return 403");
+
+                    // 6. Forged Referer: http://evil.com/ (even with valid token & Host) -> 403
+                    RawHttpResult badReferer = SendRawLoopbackHttp(
+                        webUi.ListenPort, "GET", "/api/state", validHost, null, "http://evil.com/", webUi.AuthToken, null);
+                    AssertEqual(403, badReferer.StatusCode, "GET /api/state with forged Referer must return 403");
+
+                    // 7. Cross-port Origin must also be rejected -> 403
+                    RawHttpResult badPortOrigin = SendRawLoopbackHttp(
+                        webUi.ListenPort, "GET", "/api/state", validHost, "http://127.0.0.1:65534", null, webUi.AuthToken, null);
+                    AssertEqual(403, badPortOrigin.StatusCode, "GET /api/state with mismatched Origin port must return 403");
+
+                    // 8. Verify AuthToken never leaked into log file
+                    string logPath = AppLogger.GetCurrentLogPath();
+                    if (File.Exists(logPath))
+                    {
+                        string logTxt = File.ReadAllText(logPath, Encoding.UTF8);
+                        AssertNotContains(logTxt, webUi.AuthToken, "Log file must never contain AuthToken");
+                    }
+                }
+            }
+            finally
+            {
+                RestoreEnvVar("CHATGPT_PROXY_HOME", prevHome);
+                RestoreEnvVar("CODEX_HOME", prevCodex);
+            }
+        }
+
+        private static void TestLocalWebUiServerApiCrudHotReloadAndActions()
+        {
+            bool isCi = string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.OrdinalIgnoreCase);
+            string home = CreateSubDir("webui-api-home");
+            string codexDir = CreateSubDir("webui-api-codex");
+            string prevHome = Environment.GetEnvironmentVariable("CHATGPT_PROXY_HOME");
+            string prevCodex = Environment.GetEnvironmentVariable("CODEX_HOME");
+
+            try
+            {
+                Environment.SetEnvironmentVariable("CHATGPT_PROXY_HOME", home);
+                Environment.SetEnvironmentVariable("CODEX_HOME", codexDir);
+
+                string ciDummyExe = "";
+                if (isCi)
+                {
+                    string dummyDir = CreateSubDir("webui-ci-app");
+                    ciDummyExe = Path.Combine(dummyDir, "ChatGPT.exe");
+                    File.WriteAllBytes(ciDummyExe, new byte[] { 0x4D, 0x5A, 0x00, 0x00 });
+                    ProxyConfig initCfg = ConfigStore.CreateDefault();
+                    initCfg.launch.custom_exe_path = ciDummyExe;
+                    ConfigStore.Save(initCfg);
+                }
+
+                using (MockTargetServer target = new MockTargetServer())
+                using (MockSocks5UpstreamProxy socksMock = new MockSocks5UpstreamProxy(true, "webu", "webp"))
+                using (MockHttpUpstreamProxy httpAuthMock = new MockHttpUpstreamProxy("expectedU", "expectedP"))
+                using (LocalBridgeServer bridge = new LocalBridgeServer())
+                using (LocalWebUiServer webUi = new LocalWebUiServer(bridge))
+                {
+                    target.Start();
+                    socksMock.Start();
+                    httpAuthMock.Start();
+                    bridge.Start("127.0.0.1", 0);
+                    webUi.Start(0);
+
+                    string validHost = string.Format("127.0.0.1:{0}", webUi.ListenPort);
+                    JavaScriptSerializer ser = new JavaScriptSerializer();
+
+                    // 1. GET /api/state
+                    RawHttpResult stResp = SendRawLoopbackHttp(
+                        webUi.ListenPort, "GET", "/api/state", validHost, webUi.BaseUrl, webUi.BaseUrl + "/", webUi.AuthToken, null);
+                    AssertEqual(200, stResp.StatusCode, "GET /api/state returns 200");
+                    Dictionary<string, object> stObj = ser.Deserialize<Dictionary<string, object>>(stResp.Body);
+                    AssertTrue(stObj != null && (bool)stObj["ok"], "/api/state ok=true");
+                    AssertTrue(stObj.ContainsKey("config"), "/api/state has config");
+                    AssertTrue(stObj.ContainsKey("bridge"), "/api/state has bridge");
+                    AssertTrue(stObj.ContainsKey("chatGpt"), "/api/state has chatGpt");
+                    Dictionary<string, object> chatGptObj = stObj["chatGpt"] as Dictionary<string, object>;
+                    AssertTrue(chatGptObj != null && (bool)chatGptObj["IsInstalled"], "/api/state detects installed ChatGPT");
+                    if (!isCi)
+                    {
+                        AssertEqual("msix", Convert.ToString(chatGptObj["InstallType"]), "Non-CI host detects OpenAI.Codex MSIX");
+                    }
+
+                    // 2. POST /api/save -> persists config.json AND hot-reloads LocalBridgeServer
+                    ProxyConfig updatedCfg = ConfigStore.CreateDefault();
+                    if (isCi)
+                    {
+                        updatedCfg.launch.custom_exe_path = ciDummyExe;
+                    }
+                    updatedCfg.proxy.enabled = true;
+                    updatedCfg.proxy.type = "socks5";
+                    updatedCfg.proxy.host = "127.0.0.1";
+                    updatedCfg.proxy.port = socksMock.Port;
+                    updatedCfg.proxy.username = "webu";
+                    updatedCfg.proxy.password = "webp";
+                    updatedCfg.guard.kill_switch = true;
+
+                    RawHttpResult saveResp = SendRawLoopbackHttp(
+                        webUi.ListenPort, "POST", "/api/save", validHost, webUi.BaseUrl, null, webUi.AuthToken, ser.Serialize(updatedCfg));
+                    AssertEqual(200, saveResp.StatusCode, "POST /api/save returns 200");
+
+                    ProxyConfig diskCfg = ConfigStore.Load();
+                    AssertEqual(socksMock.Port, diskCfg.proxy.port, "disk config.json port updated");
+                    AssertEqual("socks5", diskCfg.proxy.type, "disk config.json type updated");
+                    AssertTrue(diskCfg.guard.kill_switch, "disk config.json kill_switch updated");
+
+                    byte[] payload = Encoding.UTF8.GetBytes("WEBUI_HOT_RELOAD_OK");
+                    byte[] echoed = SendViaHttpConnectTunnel("127.0.0.1", bridge.ListenPort, "127.0.0.1", target.Port, payload);
+                    AssertBytesEqual(payload, echoed, "LocalBridgeServer hot-reloaded new upstream port & creds immediately");
+                    AssertTrue(socksMock.AuthSuccessCount >= 1, "SOCKS5 mock authenticated hot-reloaded credentials");
+
+                    // Save proxy.enabled=false + kill_switch=true -> bridge immediately blocks with 503
+                    updatedCfg.proxy.enabled = false;
+                    updatedCfg.guard.kill_switch = true;
+                    RawHttpResult saveKsResp = SendRawLoopbackHttp(
+                        webUi.ListenPort, "POST", "/api/save", validHost, webUi.BaseUrl, null, webUi.AuthToken, ser.Serialize(updatedCfg));
+                    AssertEqual(200, saveKsResp.StatusCode, "POST /api/save kill switch config returns 200");
+                    string ksErrResp = SendRawHttpConnectExpectError("127.0.0.1", bridge.ListenPort, "127.0.0.1", target.Port);
+                    AssertContains(ksErrResp, "HTTP/1.1 503", "LocalBridgeServer hot-reloaded Kill Switch active");
+
+                    // 3. POST /api/test -> tests mock HTTP proxy (deterministic 407 failure) & closed port
+                    ProxySettings testMockProxy = new ProxySettings();
+                    testMockProxy.enabled = true;
+                    testMockProxy.type = "http";
+                    testMockProxy.host = "127.0.0.1";
+                    testMockProxy.port = httpAuthMock.Port;
+                    testMockProxy.username = "wrongU";
+                    testMockProxy.password = "wrongSecretP";
+
+                    RawHttpResult testResp = SendRawLoopbackHttp(
+                        webUi.ListenPort, "POST", "/api/test", validHost, webUi.BaseUrl, null, webUi.AuthToken, ser.Serialize(testMockProxy));
+                    AssertEqual(200, testResp.StatusCode, "POST /api/test returns 200 JSON");
+                    Dictionary<string, object> testObj = ser.Deserialize<Dictionary<string, object>>(testResp.Body);
+                    AssertTrue((bool)testObj["ok"], "/api/test ok=true");
+                    Dictionary<string, object> testRes = testObj["result"] as Dictionary<string, object>;
+                    AssertTrue(testRes != null, "/api/test has result");
+                    AssertFalse((bool)testRes["Success"], "/api/test detects 407 auth failure");
+                    AssertTrue(Convert.ToInt32(testRes["LatencyMs"]) >= 0, "/api/test returns LatencyMs");
+                    AssertContains(Convert.ToString(testRes["ErrorMessage"]), "407", "/api/test reports 407 from mock proxy");
+
+                    int closedPort = GetUnusedTcpPort();
+                    testMockProxy.port = closedPort;
+                    testMockProxy.username = "";
+                    testMockProxy.password = "";
+                    RawHttpResult testClosedResp = SendRawLoopbackHttp(
+                        webUi.ListenPort, "POST", "/api/test", validHost, webUi.BaseUrl, null, webUi.AuthToken, ser.Serialize(testMockProxy));
+                    AssertEqual(200, testClosedResp.StatusCode, "POST /api/test closed port returns 200 JSON");
+                    Dictionary<string, object> closedObj = ser.Deserialize<Dictionary<string, object>>(testClosedResp.Body);
+                    Dictionary<string, object> closedRes = closedObj["result"] as Dictionary<string, object>;
+                    AssertFalse((bool)closedRes["Success"], "/api/test closed port Success=false");
+
+                    // 4. POST /api/scan
+                    RawHttpResult scanResp = SendRawLoopbackHttp(
+                        webUi.ListenPort, "POST", "/api/scan", validHost, webUi.BaseUrl, null, webUi.AuthToken, "{}");
+                    AssertEqual(200, scanResp.StatusCode, "POST /api/scan returns 200");
+                    Dictionary<string, object> scanObj = ser.Deserialize<Dictionary<string, object>>(scanResp.Body);
+                    AssertTrue((bool)scanObj["ok"] && scanObj.ContainsKey("proxies"), "/api/scan has proxies");
+
+                    // 5. POST /api/doctor (offline-safe because saved config has proxy.enabled=false, kill_switch=true)
+                    RawHttpResult docResp = SendRawLoopbackHttp(
+                        webUi.ListenPort, "POST", "/api/doctor", validHost, webUi.BaseUrl, null, webUi.AuthToken, "{\"fix\":false}");
+                    AssertEqual(200, docResp.StatusCode, "POST /api/doctor returns 200");
+                    Dictionary<string, object> docObj = ser.Deserialize<Dictionary<string, object>>(docResp.Body);
+                    AssertTrue((bool)docObj["ok"] && docObj.ContainsKey("report"), "/api/doctor has report");
+                    Dictionary<string, object> reportObj = docObj["report"] as Dictionary<string, object>;
+                    Dictionary<string, object> docChatGpt = reportObj["ChatGpt"] as Dictionary<string, object>;
+                    AssertTrue(docChatGpt != null && (bool)docChatGpt["IsInstalled"], "/api/doctor report detects ChatGPT");
+                    IList checksArr = reportObj["Checks"] as IList;
+                    AssertTrue(checksArr != null && checksArr.Count >= 8, "/api/doctor report contains >= 8 checks");
+
+                    // 6. POST /api/bridge/toggle (stop then start)
+                    RawHttpResult stopResp = SendRawLoopbackHttp(
+                        webUi.ListenPort, "POST", "/api/bridge/toggle", validHost, webUi.BaseUrl, null, webUi.AuthToken, "{\"action\":\"stop\"}");
+                    AssertEqual(200, stopResp.StatusCode, "POST /api/bridge/toggle stop returns 200");
+                    AssertFalse(bridge.IsRunning, "bridge stopped via API");
+
+                    RawHttpResult startResp = SendRawLoopbackHttp(
+                        webUi.ListenPort, "POST", "/api/bridge/toggle", validHost, webUi.BaseUrl, null, webUi.AuthToken, "{\"action\":\"start\"}");
+                    AssertEqual(200, startResp.StatusCode, "POST /api/bridge/toggle start returns 200");
+                    AssertTrue(bridge.IsRunning && bridge.ListenPort > 0, "bridge restarted via API");
+
+                    // 7. POST /api/bridge/breaker (trip & reset)
+                    RawHttpResult tripResp = SendRawLoopbackHttp(
+                        webUi.ListenPort, "POST", "/api/bridge/breaker", validHost, webUi.BaseUrl, null, webUi.AuthToken, "{\"broken\":true}");
+                    AssertEqual(200, tripResp.StatusCode, "POST /api/bridge/breaker trip returns 200");
+                    AssertTrue(bridge.GetStats().IsCircuitBroken, "breaker tripped via API");
+
+                    RawHttpResult untripResp = SendRawLoopbackHttp(
+                        webUi.ListenPort, "POST", "/api/bridge/breaker", validHost, webUi.BaseUrl, null, webUi.AuthToken, "{\"broken\":false}");
+                    AssertEqual(200, untripResp.StatusCode, "POST /api/bridge/breaker reset returns 200");
+
+                    // 8. GET /api/logs (redacted logs + tunnel records)
+                    AppLogger.Info("WebUiTest", "WEBUI_REDACT_MARK http://u1:superSecretPw@127.0.0.1:7897");
+                    RawHttpResult logsResp = SendRawLoopbackHttp(
+                        webUi.ListenPort, "GET", "/api/logs", validHost, webUi.BaseUrl, null, webUi.AuthToken, null);
+                    AssertEqual(200, logsResp.StatusCode, "GET /api/logs returns 200");
+                    AssertContains(logsResp.Body, "WEBUI_REDACT_MARK", "/api/logs contains recent log");
+                    AssertContains(logsResp.Body, "http://***:***@127.0.0.1:7897", "/api/logs redacted sensitive credentials");
+                    AssertNotContains(logsResp.Body, "superSecretPw", "/api/logs must not expose plaintext password");
+                    AssertNotContains(logsResp.Body, webUi.AuthToken, "/api/logs must not expose AuthToken");
+                    Dictionary<string, object> logsObj = ser.Deserialize<Dictionary<string, object>>(logsResp.Body);
+                    IList tunnelsArr = logsObj["tunnels"] as IList;
+                    AssertTrue(tunnelsArr != null && tunnelsArr.Count >= 1, "/api/logs recorded bridge tunnel events");
+
+                    // 9. POST /api/open-path rejects illegal/arbitrary paths (400/403)
+                    RawHttpResult badPath1 = SendRawLoopbackHttp(
+                        webUi.ListenPort, "POST", "/api/open-path", validHost, webUi.BaseUrl, null, webUi.AuthToken, "{\"target\":\"C:\\\\Windows\\\\System32\"}");
+                    AssertTrue(badPath1.StatusCode == 400 || badPath1.StatusCode == 403, "Illegal open-path System32 rejected with 400/403");
+
+                    RawHttpResult badPath2 = SendRawLoopbackHttp(
+                        webUi.ListenPort, "POST", "/api/open-path", validHost, webUi.BaseUrl, null, webUi.AuthToken, "{\"target\":\"..\\\\..\\\\secret\"}");
+                    AssertTrue(badPath2.StatusCode == 400 || badPath2.StatusCode == 403, "Path traversal open-path rejected with 400/403");
+                }
+            }
+            finally
+            {
+                RestoreEnvVar("CHATGPT_PROXY_HOME", prevHome);
+                RestoreEnvVar("CODEX_HOME", prevCodex);
+            }
+        }
+
+        private sealed class RawHttpResult
+        {
+            public int StatusCode;
+            public Dictionary<string, string> Headers;
+            public string Body;
+        }
+
+        private static string GetHeaderValue(Dictionary<string, string> headers, string name)
+        {
+            string val;
+            if (headers != null && headers.TryGetValue(name, out val))
+            {
+                return val;
+            }
+            return "";
+        }
+
+        private static RawHttpResult SendRawLoopbackHttp(
+            int port,
+            string method,
+            string path,
+            string hostHeader,
+            string originHeader,
+            string refererHeader,
+            string tokenHeader,
+            string body)
+        {
+            using (TcpClient client = new TcpClient("127.0.0.1", port))
+            {
+                client.ReceiveTimeout = 15000;
+                client.SendTimeout = 5000;
+                NetworkStream stream = client.GetStream();
+
+                byte[] bodyBytes = string.IsNullOrEmpty(body) ? new byte[0] : Encoding.UTF8.GetBytes(body);
+                StringBuilder req = new StringBuilder();
+                req.AppendFormat("{0} {1} HTTP/1.1\r\n", method, path);
+                if (hostHeader != null)
+                {
+                    req.AppendFormat("Host: {0}\r\n", hostHeader);
+                }
+                if (originHeader != null)
+                {
+                    req.AppendFormat("Origin: {0}\r\n", originHeader);
+                }
+                if (refererHeader != null)
+                {
+                    req.AppendFormat("Referer: {0}\r\n", refererHeader);
+                }
+                if (tokenHeader != null)
+                {
+                    req.AppendFormat("X-CGP-Token: {0}\r\n", tokenHeader);
+                }
+                if (bodyBytes.Length > 0)
+                {
+                    req.Append("Content-Type: application/json; charset=utf-8\r\n");
+                    req.AppendFormat("Content-Length: {0}\r\n", bodyBytes.Length);
+                }
+                req.Append("Connection: close\r\n\r\n");
+
+                byte[] headBytes = Encoding.ASCII.GetBytes(req.ToString());
+                stream.Write(headBytes, 0, headBytes.Length);
+                if (bodyBytes.Length > 0)
+                {
+                    stream.Write(bodyBytes, 0, bodyBytes.Length);
+                }
+                stream.Flush();
+
+                MemoryStream rawMs = new MemoryStream();
+                byte[] buf = new byte[8192];
+                while (true)
+                {
+                    int n = stream.Read(buf, 0, buf.Length);
+                    if (n <= 0) break;
+                    rawMs.Write(buf, 0, n);
+                }
+
+                byte[] all = rawMs.ToArray();
+                int sep = FindHeaderEnd(all);
+                string headerText = sep >= 0 ? Encoding.ASCII.GetString(all, 0, sep) : Encoding.ASCII.GetString(all);
+                int bodyStart = sep >= 0 ? sep + 4 : all.Length;
+                string respBody = Encoding.UTF8.GetString(all, bodyStart, all.Length - bodyStart);
+
+                RawHttpResult res = new RawHttpResult();
+                res.Headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                res.Body = respBody;
+
+                string[] lines = headerText.Split(new string[] { "\r\n" }, StringSplitOptions.None);
+                if (lines.Length > 0)
+                {
+                    string[] statusParts = lines[0].Split(new char[] { ' ' }, 3, StringSplitOptions.RemoveEmptyEntries);
+                    int code;
+                    if (statusParts.Length >= 2 && int.TryParse(statusParts[1], out code))
+                    {
+                        res.StatusCode = code;
+                    }
+                }
+                for (int i = 1; i < lines.Length; i++)
+                {
+                    int colon = lines[i].IndexOf(':');
+                    if (colon > 0)
+                    {
+                        string k = lines[i].Substring(0, colon).Trim();
+                        string v = lines[i].Substring(colon + 1).Trim();
+                        res.Headers[k] = v;
+                    }
+                }
+                return res;
+            }
+        }
+
+        private static int FindHeaderEnd(byte[] data)
+        {
+            for (int i = 0; i <= data.Length - 4; i++)
+            {
+                if (data[i] == '\r' && data[i + 1] == '\n' && data[i + 2] == '\r' && data[i + 3] == '\n')
+                {
+                    return i;
+                }
+            }
+            return -1;
         }
 
         // ===================================================================

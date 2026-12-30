@@ -1,6 +1,6 @@
 # 体检、部署与故障排查手册 (`doctor.ps1` / `doctor.bat`)
 
-`scripts/doctor.ps1` 与 `scripts/doctor.bat` 提供一键只读诊断、首次初始化部署、常见故障自动修复及环境完全还原能力，不依赖第三方运行库，严格兼容 Windows PowerShell 5.1 与 PowerShell 7。
+`scripts/doctor.ps1` 与 `scripts/doctor.bat` 提供一键只读诊断、首次初始化部署、常见故障自动修复及环境完全还原能力，不依赖第三方运行库，严格兼容 Windows PowerShell 5.1 与 PowerShell 7。日常也可在 `ChatGPTProxy.exe` 的 **Agy-Proxy 风格左侧边栏 WebUI 控制台**（Edge `--app` 无边框独立窗口 + 系统托盘）中查看同名诊断项与实时隧道日志。
 
 ---
 

@@ -231,6 +231,7 @@ try {
             Assert-True ($null -ne $fullZip) "Full release ZIP not found"
 
             $extractFull = Join-Path $script:TempRoot "extract-full"
+            $script:ExtractedFullDir = $extractFull
             [System.IO.Compression.ZipFile]::ExtractToDirectory($fullZip.FullName, $extractFull)
 
             foreach ($f in @("ChatGPTProxy.exe", "ChatGPTProxyCli.exe", "START-HERE.html", "doctor.ps1", "doctor.bat", "setup.bat", "config.example.json")) {
@@ -239,6 +240,10 @@ try {
 
             $htmlContent = Get-Content -LiteralPath (Join-Path $extractFull "START-HERE.html") -Raw -Encoding UTF8
             Assert-True ($htmlContent.Length -gt 200 -and ($htmlContent -match '<html')) "START-HERE.html looks invalid"
+            Assert-True ($htmlContent -match 'class="toc"' -and $htmlContent -match 'id="tocNav"') "START-HERE.html missing sidebar tocNav"
+            Assert-True ($htmlContent -match 'id="sec-proxy"' -and $htmlContent -match 'id="sec-bridge"' -and $htmlContent -match 'id="sec-launch"' -and $htmlContent -match 'id="sec-commands"') "START-HERE.html missing sidebar sections"
+            Assert-True ($htmlContent -match 'id="jsonDrawer"' -and $htmlContent -match 'function escapeHtml\(') "START-HERE.html missing jsonDrawer or escapeHtml"
+            Assert-True ($htmlContent -notmatch 'https?://') "START-HERE.html must contain zero external http/https URLs"
 
             $homeSandbox = Join-Path $script:TempRoot "cli-home"
             $codexSandbox = Join-Path $script:TempRoot "cli-codex"
@@ -384,6 +389,87 @@ try {
                     try { [void]$bridgeProc.WaitForExit(3000) } catch { }
                 }
                 if ($bridgeProc) { $bridgeProc.Dispose() }
+            }
+        }
+
+        Invoke-E2eTest -Name "Test-E2E-ExtractAndSmokeHeadlessWebUi" -Body {
+            Assert-True (-not [string]::IsNullOrWhiteSpace($script:ExtractedFullDir)) "ExtractedFullDir not set"
+            $guiExe = Join-Path $script:ExtractedFullDir "ChatGPTProxy.exe"
+            Assert-True (Test-Path -LiteralPath $guiExe -PathType Leaf) "Missing extracted ChatGPTProxy.exe"
+
+            $guiHome = Join-Path $script:TempRoot "gui-headless-home"
+            $guiCodex = Join-Path $script:TempRoot "gui-headless-codex"
+            New-Item -ItemType Directory -Path $guiHome -Force | Out-Null
+            New-Item -ItemType Directory -Path $guiCodex -Force | Out-Null
+            $cfgJson = '{"version":1,"proxy":{"enabled":false,"type":"http","host":"127.0.0.1","port":7897},"bridge":{"enabled":true,"listen_host":"127.0.0.1","listen_port":0},"guard":{"kill_switch":true}}'
+            [System.IO.File]::WriteAllText((Join-Path $guiHome "config.json"), $cfgJson, (New-Object System.Text.UTF8Encoding($false)))
+
+            $psiGui = New-Object System.Diagnostics.ProcessStartInfo
+            $psiGui.FileName = $guiExe
+            $psiGui.Arguments = "--headless-ui --json"
+            $psiGui.WorkingDirectory = $script:ExtractedFullDir
+            $psiGui.UseShellExecute = $false
+            $psiGui.RedirectStandardOutput = $true
+            $psiGui.RedirectStandardError = $true
+            $psiGui.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+            $psiGui.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+            $psiGui.CreateNoWindow = $true
+            $psiGui.EnvironmentVariables["CHATGPT_PROXY_HOME"] = $guiHome
+            $psiGui.EnvironmentVariables["CODEX_HOME"] = $guiCodex
+
+            $guiProc = [System.Diagnostics.Process]::Start($psiGui)
+            Add-Type -AssemblyName System.Net.Http
+            $httpClient = New-Object System.Net.Http.HttpClient
+            $httpClient.Timeout = [System.TimeSpan]::FromSeconds(8)
+            try {
+                $lineTask = $guiProc.StandardOutput.ReadLineAsync()
+                if (-not $lineTask.Wait(10000)) {
+                    throw "Timed out waiting for ChatGPTProxy.exe --headless-ui --json stdout"
+                }
+                $rawLine = $lineTask.GetAwaiter().GetResult()
+                if ([string]::IsNullOrWhiteSpace($rawLine)) {
+                    $errOut = if ($guiProc.HasExited) { $guiProc.StandardError.ReadToEnd() } else { "" }
+                    throw "ChatGPTProxy.exe --headless-ui --json produced empty stdout (exited=$($guiProc.HasExited), stderr=$errOut)"
+                }
+
+                Assert-True ($rawLine.Trim().StartsWith("{") -and $rawLine.Trim().EndsWith("}")) "Headless UI stdout must be a valid JSON object: $rawLine"
+                Assert-True ($rawLine -notmatch '(?i)token') "Headless UI stdout must never leak AuthToken/token: $rawLine"
+
+                $uiInfo = $rawLine | ConvertFrom-Json
+                Assert-Equal $true ([bool]$uiInfo.ok) "Headless UI ok must be true"
+                Assert-True ([int]$uiInfo.port -gt 0) "Headless UI ListenPort (port) must be > 0"
+                Assert-True ([int]$uiInfo.bridgePort -gt 0) "Headless UI bridgePort must be > 0"
+                Assert-Equal ("http://127.0.0.1:" + [int]$uiInfo.port) ([string]$uiInfo.baseUrl) "Headless UI baseUrl mismatch"
+
+                # 1. GET / -> 200 + Cache-Control: no-store + X-Content-Type-Options: nosniff + zero external URLs
+                $rootResp = $httpClient.GetAsync($uiInfo.baseUrl + "/").GetAwaiter().GetResult()
+                Assert-Equal 200 ([int]$rootResp.StatusCode) "WebUI GET / must return 200"
+                $cacheCtl = if ($rootResp.Headers.CacheControl) { $rootResp.Headers.CacheControl.ToString() } else { "" }
+                Assert-True ($cacheCtl -match 'no-store') "WebUI GET / missing Cache-Control: no-store"
+                $noSniffVals = @($rootResp.Headers.GetValues("X-Content-Type-Options"))
+                Assert-True ($noSniffVals -contains "nosniff") "WebUI GET / missing X-Content-Type-Options: nosniff"
+                $rootHtml = $rootResp.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+                Assert-True ($rootHtml -match 'id="tocNav"' -and $rootHtml -match 'id="sec-proxy"') "WebUI HTML missing sidebar"
+                Assert-True ($rootHtml -notmatch 'https?://') "WebUI HTML must contain zero external URLs"
+
+                # 2. GET /api/state without X-CGP-Token -> 403
+                $apiResp = $httpClient.GetAsync($uiInfo.baseUrl + "/api/state").GetAwaiter().GetResult()
+                Assert-Equal 403 ([int]$apiResp.StatusCode) "WebUI GET /api/state without token must return 403"
+            } finally {
+                $httpClient.Dispose()
+                if ($guiProc -and -not $guiProc.HasExited) {
+                    try {
+                        if (-not $guiProc.CloseMainWindow()) {
+                            $guiProc.Kill()
+                        } elseif (-not $guiProc.WaitForExit(1500)) {
+                            $guiProc.Kill()
+                        }
+                    } catch {
+                        try { $guiProc.Kill() } catch { }
+                    }
+                    try { [void]$guiProc.WaitForExit(3000) } catch { }
+                }
+                if ($guiProc) { $guiProc.Dispose() }
             }
         }
 

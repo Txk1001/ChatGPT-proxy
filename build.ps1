@@ -20,7 +20,7 @@
     自定义主输出目录（默认 Full 为 .\output，Lite 为 .\output-lite）。
 
 .PARAMETER Version
-    覆盖构建版本号（如 1.0.0 或 v1.0.0，默认读取脚本内 $DefaultVersion）。
+    覆盖构建版本号（如 1.1.0 或 v1.1.0，默认读取脚本内 $DefaultVersion）。
 
 .PARAMETER Help
     显示帮助信息并退出。
@@ -38,7 +38,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 # 由 release.yml 自动同步的版本号锚点（请勿更改变量名与格式）
-$DefaultVersion = "1.0.0"
+$DefaultVersion = "1.1.0"
 
 if ($Help) {
     Write-Host @"
@@ -53,7 +53,7 @@ ChatGPT-proxy 构建脚本
   -RunTests         编译并运行 tests\RunTests.cs 与 tests\*.ps1 测试脚本
   -Clean            构建前清理 bin\ 及目标输出目录
   -OutputDir <dir>  指定输出目录（全量构建时 Lite 目录为 <OutputDir>-lite）
-  -Version <ver>    指定版本号，例如 1.0.0 或 v1.0.0（默认 $DefaultVersion）
+  -Version <ver>    指定版本号，例如 1.1.0 或 v1.1.0（默认 $DefaultVersion）
   -Help             显示本帮助信息
 
 示例:
@@ -454,12 +454,21 @@ if ($RunTests) {
         Where-Object { $_.FullName -ne $runTestsCs } | Sort-Object FullName | ForEach-Object { $_.FullName })
     $testCsFiles += $extraTestCs
 
+    # 若存在 WebUI 服务端与静态资源文件（严格零 WinForms/Drawing 依赖），一并纳入 RunTests.exe 以支持无头 API/鉴权/热更新测试
+    $webUiTestSources = @()
+    foreach ($relWebUiSrc in @("src\App\LocalWebUiServer.cs", "src\App\ConsoleAssets.cs")) {
+        $absWebUiSrc = Join-Path $script:RepoRoot $relWebUiSrc
+        if (Test-Path -LiteralPath $absWebUiSrc -PathType Leaf) {
+            $webUiTestSources += $absWebUiSrc
+        }
+    }
+
     $testRefs = $coreRefs
     $testUsesWinForms = Test-UsesWinForms -Files @(Get-Item -LiteralPath $runTestsCs)
     if ($testUsesWinForms) { $testRefs = $uiRefs }
 
     Invoke-CscCompile -CscPath $cscPath -Target "exe" -OutFile $runTestsExe `
-        -SourceFiles ($coreSrcPaths + $testCsFiles + @($asmInfoPath)) `
+        -SourceFiles ($coreSrcPaths + $webUiTestSources + $testCsFiles + @($asmInfoPath)) `
         -References $testRefs -DebugBuild
 
     & $runTestsExe

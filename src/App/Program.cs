@@ -9,7 +9,7 @@ namespace ChatGptProxy.App
     internal static class Program
     {
         private const string MutexName = @"Local\ChatGPTProxy_SingleInstance_Mutex";
-        private const string ShowEventName = @"Local\ChatGPTProxy_ShowEvent";
+        private const string ShowUiEventName = @"Local\ChatGPTProxy_ShowUiEvent";
         private const string LaunchEventName = @"Local\ChatGPTProxy_LaunchEvent";
 
         [STAThread]
@@ -19,6 +19,9 @@ namespace ChatGptProxy.App
 
             bool autoLaunch = false;
             bool startMinimized = false;
+            bool forceOpenUi = false;
+            bool headlessUi = false;
+            bool jsonOut = false;
 
             if (args != null)
             {
@@ -33,7 +36,24 @@ namespace ChatGptProxy.App
                     {
                         startMinimized = true;
                     }
+                    else if (arg == "--open-ui")
+                    {
+                        forceOpenUi = true;
+                    }
+                    else if (arg == "--headless-ui")
+                    {
+                        headlessUi = true;
+                    }
+                    else if (arg == "--json")
+                    {
+                        jsonOut = true;
+                    }
                 }
+            }
+
+            if (jsonOut)
+            {
+                AppLogger.SetConsoleEcho(false);
             }
 
             bool createdNew;
@@ -67,37 +87,28 @@ namespace ChatGptProxy.App
                     try { TempSystemProxyGuard.RestoreIfBackedUp(); } catch (Exception) { }
                 };
 
-                using (EventWaitHandle showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName))
+                using (EventWaitHandle showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowUiEventName))
                 using (EventWaitHandle launchEvent = new EventWaitHandle(false, EventResetMode.AutoReset, LaunchEventName))
                 using (ManualResetEvent shutdownEvent = new ManualResetEvent(false))
-                using (MainForm form = new MainForm(autoLaunch, startMinimized))
+                using (TrayHostContext context = new TrayHostContext(autoLaunch, startMinimized, forceOpenUi, headlessUi, jsonOut))
                 {
                     Thread wakeThread = new Thread(delegate()
                     {
                         WaitHandle[] handles = new WaitHandle[] { shutdownEvent, showEvent, launchEvent };
                         while (true)
                         {
-                            int index = WaitHandle.WaitAny(handles);
-                            if (index == 0)
+                            int idx = WaitHandle.WaitAny(handles);
+                            if (idx == 0)
                             {
                                 break;
                             }
-                            else if (index == 1)
+                            else if (idx == 1)
                             {
-                                if (!form.IsDisposed && form.IsHandleCreated)
-                                {
-                                    try
-                                    {
-                                        form.BeginInvoke(new MethodInvoker(delegate { form.RestoreFromTray(); }));
-                                    }
-                                    catch (Exception)
-                                    {
-                                    }
-                                }
+                                context.OpenConsoleFromWakeup();
                             }
-                            else if (index == 2)
+                            else if (idx == 2)
                             {
-                                form.TriggerLaunchFromExternalWakeup();
+                                context.TriggerLaunchFromWakeup();
                             }
                         }
                     });
@@ -105,7 +116,7 @@ namespace ChatGptProxy.App
                     wakeThread.Name = "SingleInstanceWakeup";
                     wakeThread.Start();
 
-                    Application.Run(form);
+                    Application.Run(context);
 
                     shutdownEvent.Set();
                     try { wakeThread.Join(500); } catch (Exception) { }
@@ -115,7 +126,7 @@ namespace ChatGptProxy.App
 
         private static void SignalExistingInstance(bool launchRequested)
         {
-            string eventName = launchRequested ? LaunchEventName : ShowEventName;
+            string eventName = launchRequested ? LaunchEventName : ShowUiEventName;
             try
             {
                 using (EventWaitHandle handle = EventWaitHandle.OpenExisting(eventName))
