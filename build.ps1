@@ -20,7 +20,7 @@
     自定义主输出目录（默认 Full 为 .\output，Lite 为 .\output-lite）。
 
 .PARAMETER Version
-    覆盖构建版本号（如 1.1.0 或 v1.1.0，默认读取脚本内 $DefaultVersion）。
+    覆盖构建版本号（如 1.1.1 或 v1.1.1，默认读取脚本内 $DefaultVersion）。
 
 .PARAMETER Help
     显示帮助信息并退出。
@@ -38,7 +38,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 # 由 release.yml 自动同步的版本号锚点（请勿更改变量名与格式）
-$DefaultVersion = "1.1.0"
+$DefaultVersion = "1.1.1"
 
 if ($Help) {
     Write-Host @"
@@ -53,7 +53,7 @@ ChatGPT-proxy 构建脚本
   -RunTests         编译并运行 tests\RunTests.cs 与 tests\*.ps1 测试脚本
   -Clean            构建前清理 bin\ 及目标输出目录
   -OutputDir <dir>  指定输出目录（全量构建时 Lite 目录为 <OutputDir>-lite）
-  -Version <ver>    指定版本号，例如 1.1.0 或 v1.1.0（默认 $DefaultVersion）
+  -Version <ver>    指定版本号，例如 1.1.1 或 v1.1.1（默认 $DefaultVersion）
   -Help             显示本帮助信息
 
 示例:
@@ -119,7 +119,7 @@ function Get-CSharpFiles {
         return @()
     }
     $files = @(Get-ChildItem -LiteralPath $Directory -Filter "*.cs" -Recurse -File | Sort-Object FullName)
-    return $files
+    return @($files)
 }
 
 function Assert-RequiredPaths {
@@ -347,18 +347,18 @@ $appDir = Join-Path $script:RepoRoot "src\App"
 $cliDir = Join-Path $script:RepoRoot "src\Cli"
 $liteDir = Join-Path $script:RepoRoot "src\Lite"
 
-$coreFiles = Get-CSharpFiles -Directory $coreDir -Label "Core"
-$appFiles = Get-CSharpFiles -Directory $appDir -Label "App"
-$cliFiles = Get-CSharpFiles -Directory $cliDir -Label "Cli"
-$liteFiles = Get-CSharpFiles -Directory $liteDir -Label "Lite"
+$coreFiles = @(Get-CSharpFiles -Directory $coreDir -Label "Core")
+$appFiles = @(Get-CSharpFiles -Directory $appDir -Label "App")
+$cliFiles = @(Get-CSharpFiles -Directory $cliDir -Label "Cli")
+$liteFiles = @(Get-CSharpFiles -Directory $liteDir -Label "Lite")
 
 $missing = New-Object System.Collections.Generic.List[string]
-if ($coreFiles.Count -eq 0) { $missing.Add("src\Core\*.cs") }
+if (@($coreFiles).Count -eq 0) { $missing.Add("src\Core\*.cs") }
 if (-not $Lite) {
-    if ($appFiles.Count -eq 0) { $missing.Add("src\App\*.cs") }
-    if ($cliFiles.Count -eq 0) { $missing.Add("src\Cli\*.cs") }
+    if (@($appFiles).Count -eq 0) { $missing.Add("src\App\*.cs") }
+    if (@($cliFiles).Count -eq 0) { $missing.Add("src\Cli\*.cs") }
 }
-if ($liteFiles.Count -eq 0) { $missing.Add("src\Lite\*.cs") }
+if (@($liteFiles).Count -eq 0) { $missing.Add("src\Lite\*.cs") }
 
 $requiredCommonAssets = @(
     "resources\config-web\index.html",

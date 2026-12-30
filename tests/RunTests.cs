@@ -1051,6 +1051,17 @@ namespace ChatGptProxy.Tests
                 AssertFalse(rTlsFail.Success, "plain echo target cannot complete TLS handshake");
                 AssertFalse(rTlsFail.TlsVerified, "TlsVerified is false");
                 AssertTrue(!string.IsNullOrEmpty(rTlsFail.ErrorMessage), "TLS error populated");
+
+                // TLS ClientHello inspection: verify client offers TLS 1.2+ (client_version >= 0x0303), never TLS 1.0-only quirks
+                using (TlsClientHelloInspectorServer tlsInspector = new TlsClientHelloInspectorServer())
+                {
+                    tlsInspector.Start();
+                    ConnectivityResult rHello = ConnectivityTester.TestUpstream(httpOk, "127.0.0.1", tlsInspector.Port, 3000, true);
+                    AssertFalse(rHello.Success, "inspector closes without TLS ServerHello so test fails cleanly");
+                    AssertFalse(rHello.TlsVerified, "inspector does not complete TLS handshake");
+                    AssertTrue(tlsInspector.SawClientHello, "client sent TLS ClientHello record");
+                    AssertTrue(tlsInspector.OfferedModernTls, "client offered TLS 1.2/1.3 (0x0303+) instead of TLS 1.0-only");
+                }
             }
         }
 
@@ -2444,6 +2455,31 @@ namespace ChatGptProxy.Tests
                 stream.Write(prefix, 0, prefix.Length);
                 stream.Write(pad, 0, pad.Length);
                 stream.Flush();
+            }
+        }
+
+        private sealed class TlsClientHelloInspectorServer : LoopbackTcpMock
+        {
+            private volatile bool _sawClientHello;
+            private volatile bool _offeredModernTls;
+
+            public bool SawClientHello { get { return _sawClientHello; } }
+            public bool OfferedModernTls { get { return _offeredModernTls; } }
+
+            protected override void HandleClient(TcpClient client)
+            {
+                NetworkStream stream = client.GetStream();
+                byte[] buf = new byte[512];
+                int n = stream.Read(buf, 0, buf.Length);
+                if (n >= 11 && buf[0] == 0x16 && buf[5] == 0x01)
+                {
+                    _sawClientHello = true;
+                    // Legacy ClientHello.client_version is TLS 1.2 (0x03, 0x03) whenever TLS 1.2 or 1.3 is enabled
+                    if (buf[9] > 0x03 || (buf[9] == 0x03 && buf[10] >= 0x03))
+                    {
+                        _offeredModernTls = true;
+                    }
+                }
             }
         }
     }

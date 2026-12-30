@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
@@ -501,6 +502,18 @@ namespace ChatGptProxy.Core
 
     public static class ConnectivityTester
     {
+        private const SslProtocols Tls13Protocol = (SslProtocols)12288;
+        private const SslProtocols PreferredTlsProtocols = Tls13Protocol | SslProtocols.Tls12;
+        private static volatile bool _tls13ProbeUnsupported;
+
+        private class TlsAttemptOutcome
+        {
+            public bool Success;
+            public bool TlsAttempted;
+            public bool TlsVerified;
+            public Exception Error;
+        }
+
         public static ConnectivityResult TestUpstream(
             ProxySettings settings,
             string targetHost,
@@ -559,56 +572,81 @@ namespace ChatGptProxy.Core
 
             result.ProtocolDetected = mode;
 
+            if (mode != "direct")
+            {
+                if (string.IsNullOrWhiteSpace(settings.host))
+                {
+                    result.ErrorMessage = "Proxy host is empty.";
+                    return result;
+                }
+                if (settings.port < 1 || settings.port > 65535)
+                {
+                    result.ErrorMessage = "Proxy port is out of range: " + settings.port;
+                    return result;
+                }
+            }
+
             Stopwatch sw = Stopwatch.StartNew();
-            TcpClient tcp = new TcpClient();
-            SslStream ssl = null;
             CancellationTokenSource cts = null;
-            bool timedOut = false;
 
             try
             {
                 cts = new CancellationTokenSource(effectiveTimeout);
-                using (cts.Token.Register(delegate
+                SslProtocols initialProtocols = (!performTlsHandshake || _tls13ProbeUnsupported)
+                    ? SslProtocols.Tls12
+                    : PreferredTlsProtocols;
+
+                TlsAttemptOutcome outcome = await TestSingleAttemptAsync(
+                    settings, mode, host, port, performTlsHandshake, initialProtocols, cts.Token).ConfigureAwait(false);
+
+                bool cacheGlobalUnsupported;
+                if (!outcome.Success &&
+                    performTlsHandshake &&
+                    outcome.TlsAttempted &&
+                    initialProtocols == PreferredTlsProtocols &&
+                    !cts.IsCancellationRequested &&
+                    IsTls13DowngradeCandidate(outcome.Error, out cacheGlobalUnsupported))
                 {
-                    timedOut = true;
-                    try { tcp.Close(); } catch (Exception) { }
-                }))
-                {
-                    string connectHost = mode == "direct" ? host : settings.host;
-                    int connectPort = mode == "direct" ? port : settings.port;
+                    if (cacheGlobalUnsupported)
+                    {
+                        _tls13ProbeUnsupported = true;
+                    }
+                    AppLogger.Info("ProxyNetwork", string.Format(
+                        "TLS 1.3 握手不可用 ({0})，正在新建连接并降级重试 TLS 1.2。",
+                        outcome.Error != null ? outcome.Error.Message : "unsupported"));
 
-                    if (string.IsNullOrWhiteSpace(connectHost))
-                    {
-                        throw new ArgumentException("Proxy host is empty.");
-                    }
-                    if (connectPort < 1 || connectPort > 65535)
-                    {
-                        throw new ArgumentException("Proxy port is out of range: " + connectPort);
-                    }
-
-                    await ConnectWithTimeoutAsync(tcp, connectHost, connectPort, cts.Token).ConfigureAwait(false);
-
-                    NetworkStream netStream = tcp.GetStream();
-                    if (mode == "http")
-                    {
-                        await PerformHttpConnectAsync(netStream, host, port, settings.username, settings.password, cts.Token).ConfigureAwait(false);
-                    }
-                    else if (mode == "socks5")
-                    {
-                        await PerformSocks5ConnectAsync(netStream, host, port, settings.username, settings.password, cts.Token).ConfigureAwait(false);
-                    }
-
-                    if (performTlsHandshake)
-                    {
-                        ssl = new SslStream(netStream, false);
-                        await ssl.AuthenticateAsClientAsync(host).ConfigureAwait(false);
-                        result.TlsVerified = true;
-                    }
+                    outcome = await TestSingleAttemptAsync(
+                        settings, mode, host, port, true, SslProtocols.Tls12, cts.Token).ConfigureAwait(false);
                 }
 
                 sw.Stop();
-                result.Success = true;
-                result.LatencyMs = (int)Math.Max(1, sw.ElapsedMilliseconds);
+                if (outcome.Success)
+                {
+                    result.Success = true;
+                    result.TlsVerified = outcome.TlsVerified;
+                    result.LatencyMs = (int)Math.Max(1, sw.ElapsedMilliseconds);
+                    return result;
+                }
+
+                result.Success = false;
+                result.LatencyMs = (int)sw.ElapsedMilliseconds;
+                if (cts.IsCancellationRequested || outcome.Error is OperationCanceledException)
+                {
+                    result.ErrorMessage = string.Format("Connection timed out after {0} ms ({1}).", effectiveTimeout, mode);
+                }
+                else
+                {
+                    AuthenticationException authEx = outcome.Error as AuthenticationException;
+                    if (authEx != null)
+                    {
+                        string inner = authEx.InnerException != null ? (" (" + authEx.InnerException.Message + ")") : "";
+                        result.ErrorMessage = "TLS handshake failed: " + authEx.Message + inner;
+                    }
+                    else
+                    {
+                        result.ErrorMessage = outcome.Error != null ? outcome.Error.Message : "Unknown connectivity error.";
+                    }
+                }
                 return result;
             }
             catch (OperationCanceledException)
@@ -619,27 +657,12 @@ namespace ChatGptProxy.Core
                 result.ErrorMessage = string.Format("Connection timed out after {0} ms ({1}).", effectiveTimeout, mode);
                 return result;
             }
-            catch (AuthenticationException authEx)
-            {
-                sw.Stop();
-                result.Success = false;
-                result.LatencyMs = (int)sw.ElapsedMilliseconds;
-                if (timedOut || (cts != null && cts.IsCancellationRequested))
-                {
-                    result.ErrorMessage = string.Format("Connection timed out after {0} ms ({1}).", effectiveTimeout, mode);
-                }
-                else
-                {
-                    result.ErrorMessage = "TLS handshake failed: " + authEx.Message;
-                }
-                return result;
-            }
             catch (Exception ex)
             {
                 sw.Stop();
                 result.Success = false;
                 result.LatencyMs = (int)sw.ElapsedMilliseconds;
-                if (timedOut || (cts != null && cts.IsCancellationRequested))
+                if (cts != null && cts.IsCancellationRequested)
                 {
                     result.ErrorMessage = string.Format("Connection timed out after {0} ms ({1}).", effectiveTimeout, mode);
                 }
@@ -655,12 +678,123 @@ namespace ChatGptProxy.Core
                 {
                     try { cts.Dispose(); } catch (Exception) { }
                 }
+            }
+        }
+
+        private static async Task<TlsAttemptOutcome> TestSingleAttemptAsync(
+            ProxySettings settings,
+            string mode,
+            string host,
+            int port,
+            bool performTlsHandshake,
+            SslProtocols tlsProtocols,
+            CancellationToken token)
+        {
+            TlsAttemptOutcome outcome = new TlsAttemptOutcome();
+            TcpClient tcp = new TcpClient();
+            SslStream ssl = null;
+
+            try
+            {
+                using (token.Register(delegate
+                {
+                    try { tcp.Close(); } catch (Exception) { }
+                }))
+                {
+                    string connectHost = mode == "direct" ? host : settings.host;
+                    int connectPort = mode == "direct" ? port : settings.port;
+
+                    await ConnectWithTimeoutAsync(tcp, connectHost, connectPort, token).ConfigureAwait(false);
+
+                    NetworkStream netStream = tcp.GetStream();
+                    if (mode == "http")
+                    {
+                        await PerformHttpConnectAsync(netStream, host, port, settings.username, settings.password, token).ConfigureAwait(false);
+                    }
+                    else if (mode == "socks5")
+                    {
+                        await PerformSocks5ConnectAsync(netStream, host, port, settings.username, settings.password, token).ConfigureAwait(false);
+                    }
+
+                    if (performTlsHandshake)
+                    {
+                        ssl = new SslStream(netStream, false);
+                        outcome.TlsAttempted = true;
+                        await ssl.AuthenticateAsClientAsync(host, null, tlsProtocols, false).ConfigureAwait(false);
+                        outcome.TlsVerified = true;
+                    }
+                }
+
+                outcome.Success = true;
+                return outcome;
+            }
+            catch (Exception ex)
+            {
+                outcome.Success = false;
+                outcome.Error = ex;
+                return outcome;
+            }
+            finally
+            {
                 if (ssl != null)
                 {
                     try { ssl.Dispose(); } catch (Exception) { }
                 }
                 try { tcp.Close(); } catch (Exception) { }
             }
+        }
+
+        private static bool IsTls13DowngradeCandidate(Exception ex, out bool cacheGlobalUnsupported)
+        {
+            cacheGlobalUnsupported = false;
+            if (ex == null || ex is OperationCanceledException)
+            {
+                return false;
+            }
+
+            Exception curr = ex;
+            while (curr != null)
+            {
+                if (curr is ArgumentException || curr is NotSupportedException)
+                {
+                    cacheGlobalUnsupported = true;
+                    return true;
+                }
+
+                if (!(curr is SocketException))
+                {
+                    Win32Exception wex = curr as Win32Exception;
+                    if (wex != null)
+                    {
+                        int code = wex.NativeErrorCode;
+                        if (code == unchecked((int)0x80090302) ||
+                            code == 50 ||
+                            code == 87)
+                        {
+                            cacheGlobalUnsupported = true;
+                            return true;
+                        }
+                        if (code == unchecked((int)0x80090331))
+                        {
+                            return true;
+                        }
+                    }
+                }
+
+                string msg = curr.Message ?? "";
+                if (msg.IndexOf("not supported", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    msg.IndexOf("unsupported", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    msg.IndexOf("不支持请求的", StringComparison.Ordinal) >= 0 ||
+                    msg.IndexOf("不支持安全协议", StringComparison.Ordinal) >= 0)
+                {
+                    cacheGlobalUnsupported = true;
+                    return true;
+                }
+
+                curr = curr.InnerException;
+            }
+
+            return false;
         }
 
         internal static async Task ConnectWithTimeoutAsync(TcpClient tcp, string host, int port, CancellationToken token)

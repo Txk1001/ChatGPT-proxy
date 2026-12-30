@@ -3,11 +3,32 @@
 > **审查角色**：总审查与监管智能体 (Lead Architect & QA Supervisor)  
 > **基准契约**：`docs/ARCHITECTURE.md` (含 v1.1.0 §5) & `EXECUTION_PLAN.md`  
 > **实测编译器基线**：Windows PowerShell `5.1.26100.10248` | `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` (`14.8.10001.0`, C# 5)  
-> **最后更新**：2026-12-30 (`v1.1.0` Wave 3 终审与 3 轮全量验收通过 — `FINAL_APPROVED`)
+> **最后更新**：2026-12-30 (`v1.1.1` 真机实测修复与 3 轮全量验收通过 — `FINAL_APPROVED`)
 
 ---
 
-## 一、`v1.1.0` 迭代任务完成度监控看板（WebUI 左侧边栏控制台改造）
+## 一、`v1.1.1` 真机实测缺陷修复与三轮复审（2026-12-30）
+
+> 在真机运行 `v1.1.0` 在线安装与 `chatgpt.com:443` 实测时定位到两项仅在真实 Windows 客户端环境触发的问题，已完成修复与回归用例补充；注：本轮 `core-engineer` 与 `ops-docs-engineer` 完成代码写入后在回复汇报阶段触发平台模型配额 `429 RESOURCE_EXHAUSTED`，后续由总协调器按规范直接补齐回归测试与 3 轮全量复测验证。
+
+1. **TLS 1.3/1.2 显式协商修复 (`src/Core/ProxyNetwork.cs`)**：
+   - **根因**：`csc.exe` 独立编译的无 `.exe.config` 二进制程序在 `.NET Framework 4.8` 默认 quirks 模式下，`SslStream.AuthenticateAsClientAsync(host)` 单参数重载仅发起 SSL 3.0 / TLS 1.0，导致 `chatgpt.com:443`、`github.com:443` 报 `SSPI` 握手失败。
+   - **修复**：改用 4 参数重载优先发起 `(SslProtocols)12288 | SslProtocols.Tls12`（TLS 1.3 | TLS 1.2），遇旧系统不支持 TLS 1.3 时通过 `IsTls13DowngradeCandidate` 识别错误后新建连接平滑降级至 `SslProtocols.Tls12`；并在 `tests/RunTests.cs` 新增 `TlsClientHelloInspectorServer` 离线验证客户端发出 `0x0303+` TLS 握手头。
+   - **真机验证**：`output\ChatGPTProxyCli.exe --test --host 127.0.0.1 --port 7890 --type http --target chatgpt.com:443 --json` 返回 `Success=true, TlsVerified=true`；`--doctor --json` 返回 `OverallStatus="ok"`。
+2. **PowerShell 5.1 单元素 `[PSCustomObject]` 数组解包修复 (`scripts/doctor.ps1`, `scripts/install-online.ps1`, `build.ps1`)**：
+   - **根因**：当本机仅运行 1 个代理端口时，`PSCustomObject` 标量解包使 `.Count` 返回 `$null`，导致 `doctor.ps1` 误报 `未在常用端口发现活跃代理`。
+   - **修复**：统一在外层使用 `@(...)` 包裹接收集合并用 `@($var).Count` 判空（避免双重 `, @(...)` 嵌套），升级 `build.ps1` `$DefaultVersion = "1.1.1"`，并在 `tests/test-scripts.ps1` 新增 `Test-SingleElementProxyArrayPS51Safety` 回归测试。
+3. **三轮全量复验结果 (`v1.1.1`) — `FINAL_APPROVED`**：
+   - **Round 1** (`.\build.ps1 -Clean -RunTests`)：退出码 `0`；`RunTests.cs` `Passed=20, Failed=0`；`test-scripts.ps1` `Passed=11, Failed=0`；`test-e2e.ps1` `Passed=6, Failed=0`。
+   - **Round 2** (`GITHUB_ACTIONS=true` 模拟 CI)：退出码 `0`；`RunTests.cs` `Passed=20, Failed=0`；`test-scripts.ps1` `Passed=11, Failed=0`；`test-e2e.ps1` `Passed=6, Failed=0`。
+   - **Round 3** (`.\build.ps1 -Lite -RunTests` + `package-release.ps1`)：Lite 验收 `20 + 11 + 2` 全部通过（退出码 `0`），生成 `v1.1.1` 三端归档包与 `dist/SHA256SUMS.txt`：
+     - `ChatGPT-proxy-v1.1.1-win-x64.zip` (`SHA256`: `ddcf5eefe7330b1669ad86e0983a028b7a562d6333c9bae4a0edf3d34f984e92`)
+     - `ChatGPT-proxy-v1.1.1-lite-win-x64.zip` (`SHA256`: `93862f2ab6da9673d4396e632ad52d29d41bd09ed480a161396706b2fbbb0552`)
+     - `ChatGPT-proxy-v1.1.1-portable-cli-x64.zip` (`SHA256`: `d204dc24128142cc9f0e1596c16f09b16e3036056f72e74cd9d143389c624c17`)
+
+---
+
+## 二、`v1.1.0` 迭代任务完成度监控看板（WebUI 左侧边栏控制台改造）
 
 > **迭代目标**：移除旧版 DPI 截断的 WinForms 多卡片控制台，改造为 `Agy-Proxy` 风格左侧边栏 WebUI 控制台（本地 `HttpListener` + Edge `--app` + 托盘常驻），完成多轮全量测试与发布打包验收。
 
@@ -21,7 +42,7 @@
 
 ---
 
-## 二、`v1.1.0` Wave 1/2/3 代码审查与整改闭环明细
+## 三、`v1.1.0` Wave 1/2/3 代码审查与整改闭环明细
 
 ### 2.1 `docs/ARCHITECTURE.md` §5 契约与 `ops-docs-engineer` 交付：**PASS**
 - `build.ps1` (`$DefaultVersion = "1.1.0"`，第 458–464 行纳入 `LocalWebUiServer.cs` 与 `ConsoleAssets.cs` 至 `RunTests.exe`)、`scripts/install-online.ps1`、`.github/workflows/release.yml`、`README.md`、`README_EN.md`、`docs/configuration.md`、`docs/doctor.md`、`docs/lite-build.md` 均通过 UTF-8 BOM 与 PS 5.1 AST 校验。
@@ -39,7 +60,7 @@
 
 ---
 
-## 三、`v1.1.0` Wave 3 多轮全量实机验收记录
+## 四、`v1.1.0` Wave 3 多轮全量实机验收记录
 
 ### Round 1：正常模式全量构建与测试 (`.\build.ps1 -Clean -RunTests`) — **PASS**
 - **构建产物**：`src\Core` 独立门禁通过；`ChatGPTProxy.exe`、`ChatGPTProxyCli.exe`、`ChatGPTProxyLite.exe`（版本 `1.1.0`）全部 `-warn:4 -warnaserror+` 零警告通过。
@@ -69,7 +90,7 @@
 
 ---
 
-## 四、`v1.1.0` 迭代审查追踪清单（全部闭环）
+## 五、`v1.1.0` 迭代审查追踪清单（全部闭环）
 
 | ID | 审查项 | 所属波次 | 状态 |
 | :---: | :--- | :---: | :---: |
@@ -82,6 +103,6 @@
 
 ---
 
-## 五、历史基线归档：`v1.0.0` 终审结论 (`FINAL_APPROVED`)
+## 六、历史基线归档：`v1.0.0` 终审结论 (`FINAL_APPROVED`)
 
 - **`v1.0.0` 审查与验收**：于 2026-12-29 完成全仓 4 大模块代码审查与 Round 1/2/3 多轮全量验收（`17 + 10 + 5` 全部通过），提交 `bec70b6` ~ `03d6062`。

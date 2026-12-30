@@ -306,7 +306,7 @@ function Get-OpenAiCodexPackageInfo {
 
     try {
         $procs = @(Get-Process -Name "ChatGPT" -ErrorAction SilentlyContinue)
-        if ($procs.Count -gt 0) {
+        if (@($procs).Count -gt 0) {
             $info.IsRunning = $true
             $info.RunningPids = @($procs | ForEach-Object { [int]$_.Id })
         }
@@ -325,13 +325,13 @@ function Get-OpenAiCodexPackageInfo {
                 $pkgFull = $k.PSChildName
                 $pfn = ""
                 if ($props.PackageIDs) { $pfn = "" }
-                $parts = $pkgFull -split '_'
-                if ($parts.Count -ge 5) {
-                    $pfn = "{0}_{1}" -f $parts[0], $parts[$parts.Count - 1]
+                $parts = @($pkgFull -split '_')
+                if (@($parts).Count -ge 5) {
+                    $pfn = "{0}_{1}" -f @($parts)[0], @($parts)[@($parts).Count - 1]
                 }
 
                 $appId = "App"
-                $ver = if ($parts.Count -ge 2) { $parts[1] } else { "" }
+                $ver = if (@($parts).Count -ge 2) { @($parts)[1] } else { "" }
                 $manifestPath = Join-Path $root "AppxManifest.xml"
                 if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
                     try {
@@ -578,7 +578,7 @@ function Find-LocalProxyCandidates {
         if (-not $portsToCheck.Contains($p)) { $portsToCheck.Add($p) }
     }
 
-    $openPorts = Get-OpenLocalPorts -CandidatePorts ($portsToCheck.ToArray())
+    $openPorts = @(Get-OpenLocalPorts -CandidatePorts ($portsToCheck.ToArray()))
     $found = New-Object System.Collections.ArrayList
     foreach ($port in $openPorts) {
         $proto = Test-ProxyPortProtocol -HostName "127.0.0.1" -Port $port -TimeoutMs 800
@@ -1147,7 +1147,7 @@ function Invoke-DoctorMain {
                     }
                     $selectedCandidate = [pscustomobject]@{ Host = $chosenHost; Port = $chosenPort; Type = $chosenType }
                 } else {
-                    $scanned = Find-LocalProxyCandidates
+                    $scanned = @(Find-LocalProxyCandidates)
                     foreach ($cand in $scanned) {
                         $tryTypes = if ($cand.ProtocolGuess -eq "socks5") { @("socks5") } elseif ($cand.ProtocolGuess -eq "http") { @("http") } else { @("http", "socks5") }
                         foreach ($tt in $tryTypes) {
@@ -1159,8 +1159,8 @@ function Invoke-DoctorMain {
                         }
                         if ($selectedCandidate) { break }
                     }
-                    if (-not $selectedCandidate -and $scanned.Count -gt 0) {
-                        $first = $scanned[0]
+                    if (-not $selectedCandidate -and @($scanned).Count -gt 0) {
+                        $first = @($scanned)[0]
                         $ft = if ($first.ProtocolGuess -eq "socks5") { "socks5" } else { "http" }
                         $selectedCandidate = [pscustomobject]@{ Host = $first.Host; Port = $first.Port; Type = $ft }
                     }
@@ -1276,7 +1276,7 @@ function Invoke-DoctorMain {
     # 安装目录产物完整度
     $expectedBin = if ($isLiteMode) { @("ChatGPTProxyLite.exe", "START-HERE.html") } else { @("ChatGPTProxy.exe", "ChatGPTProxyCli.exe", "START-HERE.html") }
     $missingBin = @($expectedBin | Where-Object { -not (Test-Path -LiteralPath (Join-Path $resolvedDir $_) -PathType Leaf) })
-    if ($missingBin.Count -eq 0) {
+    if (@($missingBin).Count -eq 0) {
         Add-DocCheck -Id "install_files" -Name "程序文件完整度" -Status "ok" -Detail ("目录 $resolvedDir 必需文件齐全 ($($expectedBin -join ', '))")
     } else {
         Add-DocCheck -Id "install_files" -Name "程序文件完整度" -Status "warn" `
@@ -1321,13 +1321,13 @@ function Invoke-DoctorMain {
             -Suggestion "运行 .\doctor.ps1 -Action Setup 自动生成 config.json，或打开 START-HERE.html 导出配置。"
     }
 
-    $detectedProxies = if ($cliDoctorData -and $cliDoctorData.DetectedProxies) {
-        @($cliDoctorData.DetectedProxies)
+    $detectedProxies = @(if ($cliDoctorData -and $cliDoctorData.DetectedProxies) {
+        $cliDoctorData.DetectedProxies
     } else {
         Find-LocalProxyCandidates -ExtraPorts @($configuredPort)
-    }
-    if ($detectedProxies.Count -gt 0) {
-        $summaryList = ($detectedProxies | ForEach-Object { "$($_.Host):$($_.Port)[$($_.ProtocolGuess)]" }) -join ", "
+    })
+    if (@($detectedProxies).Count -gt 0) {
+        $summaryList = (@($detectedProxies) | ForEach-Object { "$($_.Host):$($_.Port)[$($_.ProtocolGuess)]" }) -join ", "
         Add-DocCheck -Id "proxy_scan" -Name "本地代理端口与协议探测" -Status "ok" -Detail ("发现活跃端口: $summaryList")
     } else {
         Add-DocCheck -Id "proxy_scan" -Name "本地代理端口与协议探测" -Status "warn" `

@@ -353,7 +353,7 @@ function Initialize-LocalProxyDiscovery {
     } catch { }
 
     # 3. 常用本地代理端口扫描（Clash Verge 7897 / Mihomo 7890 / v2rayN 10808-10809 等）
-    $openCommonPorts = Get-OpenLocalPorts -CandidatePorts $script:CommonProxyPorts
+    $openCommonPorts = @(Get-OpenLocalPorts -CandidatePorts $script:CommonProxyPorts)
     foreach ($port in $openCommonPorts) {
         $proto = Get-LocalPortProtocol -HostName "127.0.0.1" -Port $port
         if ($proto -eq "closed") { continue }
@@ -465,7 +465,7 @@ function Invoke-DownloadWithFallback {
         $State = $null
     )
     $cleanTarget = Remove-MirrorPrefix -Url $TargetUrl
-    $routes = Get-DownloadRoutes
+    $routes = @(Get-DownloadRoutes)
     if ($script:PreferredRoute) {
         $routes = @($routes | Where-Object { $_.Label -eq $script:PreferredRoute }) +
                   @($routes | Where-Object { $_.Label -ne $script:PreferredRoute })
@@ -641,8 +641,8 @@ function Detect-ChatGptDesktop {
                 $props = Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction SilentlyContinue
                 $root = if ($props -and $props.PackageRootFolder) { [string]$props.PackageRootFolder } else { "" }
                 if ([string]::IsNullOrWhiteSpace($root) -or -not (Test-Path -LiteralPath $root -PathType Container)) { continue }
-                $parts = $k.PSChildName -split '_'
-                $pfn = if ($parts.Count -ge 5) { "{0}_{1}" -f $parts[0], $parts[$parts.Count - 1] } else { "" }
+                $parts = @($k.PSChildName -split '_')
+                $pfn = if (@($parts).Count -ge 5) { "{0}_{1}" -f @($parts)[0], @($parts)[@($parts).Count - 1] } else { "" }
                 return [pscustomobject]@{
                     Found       = $true
                     Type        = "msix"
@@ -837,7 +837,7 @@ function Test-SafePurgeDirectory {
                 }
             }
         }
-        if (-not $isDedicatedName -and $children.Count -gt 0) {
+        if (-not $isDedicatedName -and @($children).Count -gt 0) {
             return [pscustomobject]@{ AllowWholeDelete = $true; Reason = "仅含本项目文件的自定义目录" }
         }
     }
@@ -935,7 +935,7 @@ function Invoke-UninstallFlow {
                 }
             }
             $remaining = @(Get-ChildItem -LiteralPath $TargetDir -Force -ErrorAction SilentlyContinue)
-            if ($purgeCheck.AllowWholeDelete -and $remaining.Count -eq 0) {
+            if ($purgeCheck.AllowWholeDelete -and @($remaining).Count -eq 0) {
                 Remove-Item -LiteralPath $TargetDir -Recurse -Force -ErrorAction SilentlyContinue
                 Write-Ok ("已彻底清理安装与数据目录: {0}" -f $TargetDir)
             } else {
@@ -1029,7 +1029,7 @@ function Invoke-InstallerMain {
         Write-Host ("  资产包名   : {0}" -f $previewAsset)
         Write-Host ("  SHA256清单 : https://github.com/{0}/releases/latest/download/SHA256SUMS.txt" -f $script:Repo)
         Write-Host "  下载路线顺序:"
-        foreach ($rt in (Get-DownloadRoutes)) {
+        foreach ($rt in @(Get-DownloadRoutes)) {
             $prefixLabel = if ($rt.Prefix) { $rt.Prefix } else { "<direct>" }
             Write-Host ("    - {0} (前缀: {1})" -f $rt.Label, $prefixLabel)
         }

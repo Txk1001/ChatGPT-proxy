@@ -597,6 +597,41 @@ Write-Output 'TOML_HELPERS_OK'
         Assert-True ($res.StdOut -match 'TOML_HELPERS_OK') "Expected TOML_HELPERS_OK"
     }
 
+    Invoke-ScriptTest -Name "Test-SingleElementProxyArrayPS51Safety" -Body {
+        $doctorPath = Join-Path $script:RepoRoot "scripts\doctor.ps1"
+        $installerPath = Join-Path $script:RepoRoot "scripts\install-online.ps1"
+        $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+        $listener.Start()
+        $testPort = ([System.Net.IPEndPoint]$listener.LocalEndpoint).Port
+        try {
+            $code = @"
+`$ErrorActionPreference = 'Stop'
+. '$($doctorPath.Replace("'", "''"))' -NoRun
+`$openEmpty = @(Get-OpenLocalPorts -CandidatePorts @())
+if (`$openEmpty.Count -ne 0) { throw "Expected 0 open ports, got `$(`$openEmpty.Count)" }
+`$openOne = @(Get-OpenLocalPorts -CandidatePorts @($testPort))
+if (`$openOne.Count -ne 1 -or `$openOne[0] -ne $testPort) { throw "Expected single port $testPort, got count=`$(`$openOne.Count)" }
+
+# Verify 1-element PSCustomObject array inside if/else wrapped in @(...) preserves Count=1
+`$singleCli = [pscustomobject]@{ DetectedProxies = @([pscustomobject]@{ Host = '127.0.0.1'; Port = $testPort; ProtocolGuess = 'mixed' }) }
+`$dp = @(if (`$singleCli -and `$singleCli.DetectedProxies) { `$singleCli.DetectedProxies } else { @() })
+if (`$dp.Count -ne 1 -or `$dp[0].Port -ne $testPort) { throw "Expected dp.Count=1, got `$(`$dp.Count)" }
+
+. '$($installerPath.Replace("'", "''"))' -NoRun
+`$instOpen = @(Get-OpenLocalPorts -CandidatePorts @($testPort))
+if (`$instOpen.Count -ne 1 -or `$instOpen[0] -ne $testPort) { throw "Installer Get-OpenLocalPorts mismatch" }
+`$routes = @(Get-DownloadRoutes)
+if (`$routes.Count -lt 2 -or (`$routes[0] -is [System.Array])) { throw "Get-DownloadRoutes returned nested array" }
+Write-Output 'PS51_ARRAY_OK'
+"@
+            $res = Invoke-ChildPs -Code $code
+            Assert-Equal 0 $res.ExitCode ("PS 5.1 array safety test failed: $($res.StdErr) $($res.StdOut)")
+            Assert-True ($res.StdOut -match 'PS51_ARRAY_OK') "Expected PS51_ARRAY_OK"
+        } finally {
+            try { $listener.Stop() } catch { }
+        }
+    }
+
     Invoke-ScriptTest -Name "Test-BuildScriptHelpAndGateChecks" -Body {
         $buildPs1 = Join-Path $script:RepoRoot "build.ps1"
         $rHelp = Invoke-ExternalPsFile -FilePath $buildPs1 -Arguments @("-Help")
