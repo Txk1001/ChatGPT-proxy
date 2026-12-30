@@ -1,0 +1,168 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 1.0.0 or v1.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, Test, Package & Publish Release
+    runs-on: windows-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release version and tag
+        id: meta
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if ($env:EVENT_NAME -eq "workflow_dispatch") {
+            $ver = $env:INPUT_VERSION.Trim() -replace '^[vV]', ''
+            $tag = "v$ver"
+          } else {
+            $tag = $env:REF_NAME.Trim()
+            $ver = $tag -replace '^[vV]', ''
+          }
+          if ($ver -notmatch '^\d+\.\d+(?:\.\d+)?$') {
+            Write-Error "Invalid release version format: '$ver' (expected 1.0.0)"
+            exit 1
+          }
+          "release_tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "release_version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Release tag=$tag version=$ver"
+
+      - name: Sync version to build.ps1
+        shell: powershell
+        env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.release_version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $path = Join-Path $env:GITHUB_WORKSPACE "build.ps1"
+          $utf8Bom = New-Object System.Text.UTF8Encoding($true)
+          $content = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+          $pattern = '(?m)^\s*\$DefaultVersion\s*=\s*"[^"]*"\s*$'
+          if (-not [regex]::IsMatch($content, $pattern)) {
+            throw "Failed to locate `$DefaultVersion anchor in build.ps1"
+          }
+          $updated = [regex]::Replace($content, $pattern, ('$DefaultVersion = "{0}"' -f $env:RELEASE_VERSION), 1)
+          [System.IO.File]::WriteAllText($path, $updated, $utf8Bom)
+
+      - name: Build Full + Lite & Run All Tests (Windows PowerShell 5.1)
+        shell: powershell
+        env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.release_version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          & .\build.ps1 -Clean -Version $env:RELEASE_VERSION -RunTests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package Release Assets & SHA256SUMS.txt
+        shell: powershell
+        env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.release_version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          & .\scripts\package-release.ps1 -Version $env:RELEASE_VERSION -DestinationDir dist | Out-Host
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify Release Assets & Checksums
+        shell: powershell
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = $env:RELEASE_TAG
+          $expectedFiles = @(
+            "ChatGPT-proxy-$tag-win-x64.zip",
+            "ChatGPT-proxy-$tag-lite-win-x64.zip",
+            "ChatGPT-proxy-$tag-portable-cli-x64.zip",
+            "SHA256SUMS.txt"
+          )
+          foreach ($name in $expectedFiles) {
+            $full = Join-Path "dist" $name
+            if (-not (Test-Path -LiteralPath $full -PathType Leaf)) {
+              throw "Missing release asset: $full"
+            }
+          }
+          $sums = Get-Content -LiteralPath "dist\SHA256SUMS.txt" -Encoding UTF8
+          foreach ($line in $sums) {
+            if ($line -match '^([0-9a-f]{64})  (.+)$') {
+              $actual = (Get-FileHash -LiteralPath (Join-Path "dist" $Matches[2]) -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($actual -ne $Matches[1]) {
+                throw "SHA256 verification failed for $($Matches[2])"
+              }
+            } else {
+              throw "Malformed SHA256SUMS line: $line"
+            }
+          }
+          Write-Host "All release archives and checksums verified."
+
+      - name: Generate Release Changelog
+        id: changelog
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          PREV_TAG=$(git describe --tags --abbrev=0 "${RELEASE_TAG}^" 2>/dev/null || true)
+          if [ -n "$PREV_TAG" ]; then
+            RANGE="${PREV_TAG}..HEAD"
+          else
+            RANGE="HEAD"
+          fi
+          NOTES=$(git log "$RANGE" --no-merges --pretty=format:"- %s (%h)" | head -n 60 || true)
+          if [ -z "$NOTES" ]; then
+            NOTES="- Initial release ${RELEASE_TAG}"
+          fi
+          DELIM="EOF_${RANDOM}_$(date +%s)"
+          {
+            echo "body<<${DELIM}"
+            echo "## ChatGPT-proxy ${RELEASE_TAG}"
+            echo ""
+            echo "### 变更摘要 / Changes"
+            echo ""
+            echo "${NOTES}"
+            echo ""
+            echo "### 发布资产 / Release Assets"
+            echo "- \`ChatGPT-proxy-${RELEASE_TAG}-win-x64.zip\`：Full 完整版（GUI 托盘控制台 + CLI + 离线向导 + 体检工具）"
+            echo "- \`ChatGPT-proxy-${RELEASE_TAG}-lite-win-x64.zip\`：Lite 精简版（单次无驻留启动器，不改写系统设置/快捷方式/TOML）"
+            echo "- \`ChatGPT-proxy-${RELEASE_TAG}-portable-cli-x64.zip\`：便携 CLI 版（含 \`portable.flag\`，配置与日志保存在同目录）"
+            echo "- \`SHA256SUMS.txt\`：SHA256 完整性校验清单"
+            echo "${DELIM}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.release_tag }}
+          name: ChatGPT-proxy ${{ steps.meta.outputs.release_tag }}
+          target_commitish: ${{ github.sha }}
+          body: ${{ steps.changelog.outputs.body }}
+          fail_on_unmatched_files: true
+          files: |
+            dist/ChatGPT-proxy-${{ steps.meta.outputs.release_tag }}-win-x64.zip
+            dist/ChatGPT-proxy-${{ steps.meta.outputs.release_tag }}-lite-win-x64.zip
+            dist/ChatGPT-proxy-${{ steps.meta.outputs.release_tag }}-portable-cli-x64.zip
+            dist/SHA256SUMS.txt
