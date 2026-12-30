@@ -1,0 +1,1280 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChatGPT-proxy 离线配置向导 / Offline Config Wizard</title>
+  <style>
+    :root {
+      --bg: #f3f6fa;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-muted: #64748b;
+      --accent: #10a37f;
+      --accent-hover: #0d8a6b;
+      --accent-soft: #e6f7f2;
+      --danger: #dc2626;
+      --danger-soft: #fee2e2;
+      --warning: #d97706;
+      --warning-soft: #fef3c7;
+      --code-bg: #0f172a;
+      --code-fg: #e2e8f0;
+      --shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
+      --radius: 12px;
+    }
+
+    html[data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-alt: #1e293b;
+      --border: #1f2937;
+      --border-strong: #334155;
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --accent: #10b981;
+      --accent-hover: #059669;
+      --accent-soft: rgba(16, 185, 129, 0.14);
+      --danger: #ef4444;
+      --danger-soft: rgba(239, 68, 68, 0.15);
+      --warning: #f59e0b;
+      --warning-soft: rgba(245, 158, 11, 0.15);
+      --code-bg: #030712;
+      --code-fg: #e2e8f0;
+      --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .topbar-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .logo-badge {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #10b981, #0ea5e9);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 16px;
+      letter-spacing: -0.5px;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: 18px;
+      font-weight: 700;
+      margin: 0;
+    }
+
+    .brand-sub {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin: 0;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+    }
+
+    .preset-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .preset-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 14px;
+      text-align: left;
+      cursor: pointer;
+      color: var(--text);
+      transition: all 0.15s ease;
+      box-shadow: var(--shadow);
+    }
+
+    .preset-btn:hover {
+      border-color: var(--accent);
+      transform: translateY(-1px);
+    }
+
+    .preset-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .preset-name {
+      font-weight: 700;
+      font-size: 13.5px;
+      display: block;
+    }
+
+    .preset-meta {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+      display: block;
+    }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: minmax(340px, 1.08fr) minmax(340px, 0.92fr);
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 960px) {
+      .main-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: var(--shadow);
+      margin-bottom: 18px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .card-title {
+      font-size: 15.5px;
+      font-weight: 700;
+      margin: 0;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    @media (max-width: 600px) {
+      .form-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field.full {
+      grid-column: 1 / -1;
+    }
+
+    label.lbl {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    input[type="text"],
+    input[type="number"],
+    input[type="password"],
+    select,
+    textarea {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 13.5px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    input:focus,
+    select:focus,
+    textarea:focus {
+      border-color: var(--accent);
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 68px;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 12.5px;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .switch-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 9px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      margin-bottom: 10px;
+    }
+
+    .switch-text strong {
+      display: block;
+      font-size: 13.5px;
+    }
+
+    .switch-text span {
+      display: block;
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .toggle {
+      position: relative;
+      display: inline-block;
+      width: 44px;
+      height: 24px;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .toggle input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      inset: 0;
+      background: var(--border-strong);
+      border-radius: 24px;
+      transition: 0.2s;
+    }
+
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 18px;
+      width: 18px;
+      left: 3px;
+      bottom: 3px;
+      background: #ffffff;
+      border-radius: 50%;
+      transition: 0.2s;
+    }
+
+    .toggle input:checked + .slider {
+      background: var(--accent);
+    }
+
+    .toggle input:checked + .slider.danger {
+      background: var(--danger);
+    }
+
+    .toggle input:checked + .slider:before {
+      transform: translateX(20px);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .btn:hover {
+      border-color: var(--accent);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .btn-sm {
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+
+    .alert-box {
+      border-radius: 9px;
+      padding: 11px 14px;
+      font-size: 12.5px;
+      margin-bottom: 14px;
+      border: 1px solid transparent;
+    }
+
+    .alert-warn {
+      background: var(--warning-soft);
+      border-color: var(--warning);
+      color: var(--text);
+    }
+
+    .alert-danger {
+      background: var(--danger-soft);
+      border-color: var(--danger);
+      color: var(--text);
+    }
+
+    .alert-info {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    pre.code-block {
+      margin: 0;
+      padding: 14px;
+      background: var(--code-bg);
+      color: var(--code-fg);
+      border-radius: 9px;
+      overflow-x: auto;
+      font-family: Consolas, "Cascadia Mono", "Courier New", monospace;
+      font-size: 12.5px;
+      line-height: 1.5;
+      max-height: 430px;
+    }
+
+    .cmd-item {
+      margin-bottom: 12px;
+    }
+
+    .cmd-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 5px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .trouble-list {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 13px;
+    }
+
+    .trouble-list li {
+      margin-bottom: 9px;
+    }
+
+    .toast {
+      position: fixed;
+      right: 22px;
+      bottom: 22px;
+      background: var(--accent);
+      color: #ffffff;
+      padding: 10px 16px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 99;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="logo-badge">CP</div>
+        <div>
+          <h1 class="brand-title" data-i18n="title">ChatGPT-proxy 离线配置向导</h1>
+          <p class="brand-sub" data-i18n="subtitle">零外部依赖 · 生成标准 config.json、CLI 命令与 Codex 排障指令</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <label class="btn btn-sm" style="cursor:pointer;">
+          <span data-i18n="btnImport">导入 config.json</span>
+          <input type="file" id="fileImport" accept=".json,application/json" style="display:none;" />
+        </label>
+        <button type="button" class="btn btn-sm" id="btnReset" data-i18n="btnReset">恢复默认</button>
+        <button type="button" class="btn btn-sm" id="btnThemeToggle">🌓 <span data-i18n="btnTheme">主题</span></button>
+        <button type="button" class="btn btn-sm" id="btnLangToggle">🌐 English</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section>
+      <div class="preset-strip" id="presetStrip">
+        <button type="button" class="preset-btn" data-preset="clash-verge">
+          <span class="preset-name">Clash Verge (Rev)</span>
+          <span class="preset-meta">HTTP · 127.0.0.1:7897</span>
+        </button>
+        <button type="button" class="preset-btn" data-preset="mihomo">
+          <span class="preset-name">Clash / Mihomo</span>
+          <span class="preset-meta">HTTP · 127.0.0.1:7890</span>
+        </button>
+        <button type="button" class="preset-btn" data-preset="v2rayn-socks">
+          <span class="preset-name">v2rayN (SOCKS5)</span>
+          <span class="preset-meta">SOCKS5 · 127.0.0.1:10808</span>
+        </button>
+        <button type="button" class="preset-btn" data-preset="v2rayn-http">
+          <span class="preset-name">v2rayN (HTTP)</span>
+          <span class="preset-meta">HTTP · 127.0.0.1:10809</span>
+        </button>
+        <button type="button" class="preset-btn" data-preset="socks5-auth">
+          <span class="preset-name" data-i18n="presetSocksAuth">通用 SOCKS5 认证</span>
+          <span class="preset-meta">SOCKS5 · 127.0.0.1:1080</span>
+        </button>
+        <button type="button" class="preset-btn" data-preset="direct">
+          <span class="preset-name" data-i18n="presetDirect">直连 / 禁用上游</span>
+          <span class="preset-meta">Direct (enabled=false)</span>
+        </button>
+      </div>
+    </section>
+
+    <div class="main-grid">
+      <div>
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title" data-i18n="secProxy">1. 上游代理设置 (proxy)</h2>
+          </div>
+
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong data-i18n="lblProxyEnabled">启用上游代理 (proxy.enabled)</strong>
+              <span data-i18n="descProxyEnabled">关闭后若开启 Kill Switch，本地代理桥将阻止所有直连流量。</span>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="proxyEnabled" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label class="lbl" for="proxyType" data-i18n="lblProxyType">代理协议 (type)</label>
+              <select id="proxyType">
+                <option value="http">http</option>
+                <option value="socks5">socks5</option>
+                <option value="direct">direct</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="lbl" for="proxyPort" data-i18n="lblProxyPort">端口 (port)</label>
+              <input type="number" id="proxyPort" min="1" max="65535" value="7897" />
+            </div>
+            <div class="field full">
+              <label class="lbl" for="proxyHost" data-i18n="lblProxyHost">代理地址 (host)</label>
+              <input type="text" id="proxyHost" value="127.0.0.1" placeholder="127.0.0.1" />
+            </div>
+            <div class="field">
+              <label class="lbl" for="proxyUser" data-i18n="lblProxyUser">用户名 (username，可选)</label>
+              <input type="text" id="proxyUser" value="" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label class="lbl" for="proxyPass" data-i18n="lblProxyPass">密码 (password，可选)</label>
+              <div class="input-row">
+                <input type="password" id="proxyPass" value="" autocomplete="new-password" />
+                <button type="button" class="btn btn-sm" id="btnTogglePwd" data-i18n="btnShow">显示</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title" data-i18n="secBridge">2. 本地透明代理桥与安全熔断 (bridge &amp; guard)</h2>
+          </div>
+
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong data-i18n="lblBridgeEnabled">启用内置多协议代理桥 (bridge.enabled)</strong>
+              <span data-i18n="descBridgeEnabled">推荐开启！可让 Chromium 支持带密码 SOCKS5 代理，并提供 Kill Switch 防直连能力。</span>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="bridgeEnabled" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="form-grid" style="margin-bottom: 12px;">
+            <div class="field">
+              <label class="lbl" for="bridgeHost" data-i18n="lblBridgeHost">监听地址 (listen_host)</label>
+              <input type="text" id="bridgeHost" value="127.0.0.1" />
+            </div>
+            <div class="field">
+              <label class="lbl" for="bridgePort" data-i18n="lblBridgePort">监听端口 (listen_port，0=自动)</label>
+              <input type="number" id="bridgePort" min="0" max="65535" value="0" />
+            </div>
+          </div>
+
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong data-i18n="lblKillSwitch">启用 Kill Switch 防直连熔断 (guard.kill_switch)</strong>
+              <span data-i18n="descKillSwitch">上游禁用或断开时保持本地监听并返回 503 / 0x01，绝不静默直连。</span>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="killSwitch" />
+              <span class="slider danger"></span>
+            </label>
+          </div>
+
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong data-i18n="lblFixToml">自动修复 Codex config.toml (guard.auto_fix_codex_toml)</strong>
+              <span data-i18n="descFixToml">Full 版在顶层写入 respect_system_proxy = true (UTF-8 无 BOM)，解决重连 1/5-&gt;5/5。</span>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="autoFixToml" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong data-i18n="lblHijackShortcuts">记录快捷方式接管偏好 (guard.hijack_shortcuts)</strong>
+              <span data-i18n="descHijackShortcuts">运行 --enable 或在 Full 控制台点击接管桌面快捷方式时生效。</span>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="hijackShortcuts" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title" data-i18n="secLaunch">3. 客户端拉起与外观偏好 (launch &amp; ui)</h2>
+          </div>
+
+          <div class="form-grid" style="margin-bottom: 12px;">
+            <div class="field">
+              <label class="lbl" for="cfgLang" data-i18n="lblCfgLang">界面语言 (language)</label>
+              <select id="cfgLang">
+                <option value="auto">auto</option>
+                <option value="zh-cn">zh-cn</option>
+                <option value="en">en</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="lbl" for="cfgTheme" data-i18n="lblCfgTheme">界面主题 (theme)</label>
+              <select id="cfgTheme">
+                <option value="system">system</option>
+                <option value="light">light</option>
+                <option value="dark">dark</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="lbl" for="targetMode" data-i18n="lblTargetMode">客户端模式 (target_mode)</label>
+              <select id="targetMode">
+                <option value="auto">auto (MSIX -&gt; Standalone)</option>
+                <option value="msix">msix (OpenAI.Codex)</option>
+                <option value="standalone">standalone (ChatGPT.exe)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="lbl" for="tempSysSec" data-i18n="lblSysProxySec">登录临时系统代理秒数</label>
+              <input type="number" id="tempSysSec" min="5" max="3600" value="20" />
+            </div>
+            <div class="field full">
+              <label class="lbl" for="customExe" data-i18n="lblCustomExe">独立版 ChatGPT.exe 路径 (custom_exe_path，可选)</label>
+              <input type="text" id="customExe" value="" placeholder="C:\Users\...\ChatGPT.exe" />
+            </div>
+            <div class="field full">
+              <label class="lbl" for="bypassList" data-i18n="lblBypass">绕过代理地址列表 (bypass_list，逗号或换行分隔)</label>
+              <textarea id="bypassList">localhost, 127.0.0.1, ::1, 10.*, 172.16.*, 192.168.*, *.local</textarea>
+            </div>
+          </div>
+
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong data-i18n="lblDisableQuic">禁用 QUIC / HTTP3 (launch.disable_quic)</strong>
+              <span data-i18n="descDisableQuic">传递 --disable-quic 防止 UDP 流量绕过 TCP 代理。</span>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="disableQuic" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="switch-row">
+            <div class="switch-text">
+              <strong data-i18n="lblInjectEnv">注入用户级环境变量 (launch.inject_env)</strong>
+              <span data-i18n="descInjectEnv">Full 版注入 HTTP_PROXY / NODE_USE_ENV_PROXY=1；Lite 版强制忽略此项。</span>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="injectEnv" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title" data-i18n="secOutput">生成标准 config.json</h2>
+            <div style="display:flex; gap:8px;">
+              <button type="button" class="btn btn-sm" id="btnCopyJson" data-i18n="btnCopyJson">复制 JSON</button>
+              <button type="button" class="btn btn-sm btn-primary" id="btnDownloadJson" data-i18n="btnDownloadJson">下载 config.json</button>
+            </div>
+          </div>
+
+          <div id="validationBanner" class="alert-box alert-info" data-i18n="saveTip">
+            将下载的 config.json 放到 %LOCALAPPDATA%\ChatGPT-proxy\config.json（或与 ChatGPTProxy*.exe 同级目录）。
+          </div>
+
+          <pre class="code-block" id="jsonPreview"></pre>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title" data-i18n="secCommands">等价命令行与初始化指令</h2>
+          </div>
+
+          <div class="cmd-item">
+            <div class="cmd-head">
+              <span data-i18n="cmdTestLabel">1. 验证当前代理到 chatgpt.com:443 的真实 TLS 连通性</span>
+              <button type="button" class="btn btn-sm copy-cmd-btn" data-target="cmdTest" data-i18n="btnCopy">复制</button>
+            </div>
+            <pre class="code-block" id="cmdTest"></pre>
+          </div>
+
+          <div class="cmd-item">
+            <div class="cmd-head">
+              <span data-i18n="cmdSetupLabel">2. PowerShell 首次初始化 / 写入配置与体检</span>
+              <button type="button" class="btn btn-sm copy-cmd-btn" data-target="cmdSetup" data-i18n="btnCopy">复制</button>
+            </div>
+            <pre class="code-block" id="cmdSetup"></pre>
+          </div>
+
+          <div class="cmd-item">
+            <div class="cmd-head">
+              <span data-i18n="cmdCodexLabel">3. 手动修复 Codex config.toml (UTF-8 无 BOM 顶层写入)</span>
+              <button type="button" class="btn btn-sm copy-cmd-btn" data-target="cmdCodex" data-i18n="btnCopy">复制</button>
+            </div>
+            <pre class="code-block" id="cmdCodex"></pre>
+          </div>
+
+          <div class="cmd-item" style="margin-bottom:0;">
+            <div class="cmd-head">
+              <span data-i18n="cmdLaunchLabel">4. 启动、20秒登录兜底与一键还原命令</span>
+              <button type="button" class="btn btn-sm copy-cmd-btn" data-target="cmdLaunch" data-i18n="btnCopy">复制</button>
+            </div>
+            <pre class="code-block" id="cmdLaunch"></pre>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title" data-i18n="secTrouble">常见故障排障说明</h2>
+          </div>
+          <ul class="trouble-list" id="troubleList"></ul>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var I18N = {
+        zh: {
+          title: "ChatGPT-proxy 离线配置向导",
+          subtitle: "零外部依赖 · 生成标准 config.json、CLI 命令与 Codex 排障指令",
+          btnImport: "导入 config.json",
+          btnReset: "恢复默认",
+          btnTheme: "切换深浅",
+          langSwitchLabel: "🌐 English",
+          presetSocksAuth: "通用 SOCKS5 认证",
+          presetDirect: "直连 / 禁用上游",
+          secProxy: "1. 上游代理设置 (proxy)",
+          lblProxyEnabled: "启用上游代理 (proxy.enabled)",
+          descProxyEnabled: "关闭后若开启 Kill Switch，本地代理桥将阻止所有直连流量。",
+          lblProxyType: "代理协议 (type)",
+          lblProxyPort: "端口 (port)",
+          lblProxyHost: "代理地址 (host)",
+          lblProxyUser: "用户名 (username，可选)",
+          lblProxyPass: "密码 (password，可选)",
+          btnShow: "显示",
+          btnHide: "隐藏",
+          secBridge: "2. 本地透明代理桥与安全熔断 (bridge & guard)",
+          lblBridgeEnabled: "启用内置多协议代理桥 (bridge.enabled)",
+          descBridgeEnabled: "推荐开启！可让 Chromium 支持带密码 SOCKS5 代理，并提供 Kill Switch 防直连能力。",
+          lblBridgeHost: "监听地址 (listen_host)",
+          lblBridgePort: "监听端口 (listen_port，0=自动)",
+          lblKillSwitch: "启用 Kill Switch 防直连熔断 (guard.kill_switch)",
+          descKillSwitch: "上游禁用或断开时保持本地监听并返回 503 / 0x01，绝不静默直连。",
+          lblFixToml: "自动修复 Codex config.toml (guard.auto_fix_codex_toml)",
+          descFixToml: "Full 版在顶层写入 respect_system_proxy = true (UTF-8 无 BOM)，解决重连 1/5->5/5。",
+          lblHijackShortcuts: "记录快捷方式接管偏好 (guard.hijack_shortcuts)",
+          descHijackShortcuts: "运行 --enable 或在 Full 控制台点击接管桌面快捷方式时生效。",
+          secLaunch: "3. 客户端拉起与外观偏好 (launch & ui)",
+          lblCfgLang: "界面语言 (language)",
+          lblCfgTheme: "界面主题 (theme)",
+          lblTargetMode: "客户端模式 (target_mode)",
+          lblSysProxySec: "登录临时系统代理秒数",
+          lblCustomExe: "独立版 ChatGPT.exe 路径 (custom_exe_path，可选)",
+          lblBypass: "绕过代理地址列表 (bypass_list，逗号或换行分隔)",
+          lblDisableQuic: "禁用 QUIC / HTTP3 (launch.disable_quic)",
+          descDisableQuic: "传递 --disable-quic 防止 UDP 流量绕过 TCP 代理。",
+          lblInjectEnv: "注入用户级环境变量 (launch.inject_env)",
+          descInjectEnv: "Full 版注入 HTTP_PROXY / NODE_USE_ENV_PROXY=1；Lite 版强制忽略此项。",
+          secOutput: "生成标准 config.json",
+          btnCopyJson: "复制 JSON",
+          btnDownloadJson: "下载 config.json",
+          btnCopy: "复制",
+          saveTip: "将下载的 config.json 放到 %LOCALAPPDATA%\\ChatGPT-proxy\\config.json（或与 ChatGPTProxy*.exe 同级目录）。",
+          killWarnTip: "注意：当前上游代理已禁用且 Kill Switch 开启中，本地代理桥将按预期阻断所有直连请求（503 / 0x01）。",
+          socksNoBridgeWarn: "提示：若填写了 SOCKS5 用户名/密码但禁用了本地代理桥，Chromium 原生 --proxy-server 将无法进行 SOCKS5 认证，建议开启 bridge.enabled。",
+          secCommands: "等价命令行与初始化指令",
+          cmdTestLabel: "1. 验证当前代理到 chatgpt.com:443 的真实 TLS 连通性",
+          cmdSetupLabel: "2. PowerShell 首次初始化 / 写入配置与体检",
+          cmdCodexLabel: "3. 手动修复 Codex config.toml (UTF-8 无 BOM 顶层写入)",
+          cmdLaunchLabel: "4. 启动、20秒登录兜底与一键还原命令",
+          secTrouble: "常见故障排障说明",
+          toastCopied: "已复制到剪贴板",
+          toastDownloaded: "已生成并下载 config.json",
+          toastImported: "已导入 config.json",
+          toastImportFail: "导入失败：JSON 格式无效",
+          troubleItems: [
+            "<strong>Codex 反复显示「正在重新连接 1/5 → 5/5」：</strong>请确认 <code>%USERPROFILE%\\.codex\\config.toml</code> 第一节之前包含 <code>respect_system_proxy = true</code> 且文件为 <strong>UTF-8 无 BOM</strong>；同时使用 Full 版启动以注入 <code>HTTP_PROXY</code> 与 <code>NODE_USE_ENV_PROXY=1</code>。",
+            "<strong>登录跳转浏览器打不开页面：</strong>浏览器默认读取系统代理。使用 <code>ChatGPTProxy.exe</code> 顶部「20秒登录临时系统代理」或运行 <code>ChatGPTProxyCli.exe --login-window 20</code>，到期会自动还原原系统代理。",
+            "<strong>V2RayN 与 Clash 协议端口区分：</strong>Clash Verge 默认 HTTP/混合端口为 <code>7897</code>；Clash/Mihomo 为 <code>7890</code>；v2rayN 默认 SOCKS5 为 <code>10808</code>、HTTP 为 <code>10809</code>。若协议与端口不匹配，<code>doctor.bat</code> 会立即标红提示。",
+            "<strong>提示 HTTP 503 或无法连接：</strong>若开启了 Kill Switch 且上游代理客户端未启动或被设为禁用，本地桥接会刻意返回 503 阻断直连。启动上游代理或关闭 Kill Switch 即可恢复。",
+            "<strong>企业终端限制写入环境变量/快捷方式：</strong>请改用精简版 <code>ChatGPTProxyLite.exe</code>，它只使用同目录或用户目录的 <code>config.json</code>，绝不改系统环境、快捷方式或 TOML。"
+          ]
+        },
+        en: {
+          title: "ChatGPT-proxy Offline Config Wizard",
+          subtitle: "Zero External Deps · Generate standard config.json, CLI commands & troubleshooting steps",
+          btnImport: "Import config.json",
+          btnReset: "Reset Defaults",
+          btnTheme: "Theme",
+          langSwitchLabel: "🌐 简体中文",
+          presetSocksAuth: "Generic SOCKS5 Auth",
+          presetDirect: "Direct / Disabled",
+          secProxy: "1. Upstream Proxy Settings (proxy)",
+          lblProxyEnabled: "Enable Upstream Proxy (proxy.enabled)",
+          descProxyEnabled: "When disabled with Kill Switch enabled, local bridge blocks all direct traffic.",
+          lblProxyType: "Protocol (type)",
+          lblProxyPort: "Port (port)",
+          lblProxyHost: "Host (host)",
+          lblProxyUser: "Username (optional)",
+          lblProxyPass: "Password (optional)",
+          btnShow: "Show",
+          btnHide: "Hide",
+          secBridge: "2. Local Bridge & Safety Guard (bridge & guard)",
+          lblBridgeEnabled: "Enable Built-in Multi-Protocol Bridge (bridge.enabled)",
+          descBridgeEnabled: "Recommended! Enables SOCKS5 username/password auth for Chromium and Kill Switch protection.",
+          lblBridgeHost: "Listen Host (listen_host)",
+          lblBridgePort: "Listen Port (listen_port, 0=auto)",
+          lblKillSwitch: "Enable Kill Switch (guard.kill_switch)",
+          descKillSwitch: "Keeps local port open and returns 503 / 0x01 when upstream is disabled or down.",
+          lblFixToml: "Auto-fix Codex config.toml (guard.auto_fix_codex_toml)",
+          descFixToml: "Full edition writes top-level respect_system_proxy = true (UTF-8 no BOM) to fix 1/5->5/5 reconnects.",
+          lblHijackShortcuts: "Shortcut Takeover Preference (guard.hijack_shortcuts)",
+          descHijackShortcuts: "Applied when running --enable or taking over desktop shortcuts from Full console.",
+          secLaunch: "3. Launch & UI Preferences (launch & ui)",
+          lblCfgLang: "Language (language)",
+          lblCfgTheme: "Theme (theme)",
+          lblTargetMode: "Target Mode (target_mode)",
+          lblSysProxySec: "Login Temp SysProxy Seconds",
+          lblCustomExe: "Standalone ChatGPT.exe Path (custom_exe_path, optional)",
+          lblBypass: "Bypass List (comma or newline separated)",
+          lblDisableQuic: "Disable QUIC / HTTP3 (launch.disable_quic)",
+          descDisableQuic: "Passes --disable-quic to prevent UDP traffic from bypassing TCP proxy.",
+          lblInjectEnv: "Inject User Proxy Env Vars (launch.inject_env)",
+          descInjectEnv: "Full edition sets HTTP_PROXY / NODE_USE_ENV_PROXY=1; Lite strictly ignores this.",
+          secOutput: "Generated config.json",
+          btnCopyJson: "Copy JSON",
+          btnDownloadJson: "Download config.json",
+          btnCopy: "Copy",
+          saveTip: "Save the downloaded config.json to %LOCALAPPDATA%\\ChatGPT-proxy\\config.json (or next to ChatGPTProxy*.exe).",
+          killWarnTip: "Note: Upstream proxy is disabled while Kill Switch is active. Local bridge will block all direct traffic (503 / 0x01).",
+          socksNoBridgeWarn: "Warning: Chromium natively does not support authenticated SOCKS5 proxies without local bridge. Enable bridge.enabled.",
+          secCommands: "Equivalent CLI & Setup Commands",
+          cmdTestLabel: "1. Test real TLS connectivity to chatgpt.com:443 via proxy",
+          cmdSetupLabel: "2. PowerShell initial setup & diagnostics",
+          cmdCodexLabel: "3. Manually fix Codex config.toml (UTF-8 without BOM top-level)",
+          cmdLaunchLabel: "4. Launch, 20s OAuth login window & full restore commands",
+          secTrouble: "Troubleshooting Guide",
+          toastCopied: "Copied to clipboard",
+          toastDownloaded: "Downloaded config.json",
+          toastImported: "Imported config.json",
+          toastImportFail: "Import failed: invalid JSON",
+          troubleItems: [
+            "<strong>Codex stuck in 'Reconnecting 1/5 → 5/5':</strong> Ensure <code>%USERPROFILE%\\.codex\\config.toml</code> has <code>respect_system_proxy = true</code> BEFORE the first <code>[section]</code> in <strong>UTF-8 without BOM</strong>, and launch via Full edition so <code>NODE_USE_ENV_PROXY=1</code> is set.",
+            "<strong>Browser fails to open OAuth login page:</strong> Click '20s Login SysProxy' in <code>ChatGPTProxy.exe</code> or run <code>ChatGPTProxyCli.exe --login-window 20</code>; original system proxy is automatically restored.",
+            "<strong>Port & protocol mismatch:</strong> Clash Verge defaults to HTTP/mixed <code>7897</code>; Mihomo/Clash uses <code>7890</code>; v2rayN uses SOCKS5 <code>10808</code> and HTTP <code>10809</code>. Run <code>doctor.bat</code> to verify protocol match.",
+            "<strong>HTTP 503 when connecting:</strong> Kill Switch is active while upstream proxy is down or disabled. Start your upstream proxy client or turn off Kill Switch.",
+            "<strong>Restricted corporate environment:</strong> Use <code>ChatGPTProxyLite.exe</code> which never modifies user env vars, system proxy, shortcuts, or <code>config.toml</code>."
+          ]
+        }
+      };
+
+      var currentLang = (navigator.language || "zh").toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
+      var currentTheme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+
+      function $(id) {
+        return document.getElementById(id);
+      }
+
+      function applyTheme(theme) {
+        currentTheme = theme;
+        document.documentElement.setAttribute("data-theme", theme);
+      }
+
+      function applyLanguage(lang) {
+        currentLang = lang;
+        var dict = I18N[lang];
+        var nodes = document.querySelectorAll("[data-i18n]");
+        for (var i = 0; i < nodes.length; i++) {
+          var key = nodes[i].getAttribute("data-i18n");
+          if (dict[key]) {
+            nodes[i].textContent = dict[key];
+          }
+        }
+        $("btnLangToggle").textContent = dict.langSwitchLabel;
+        $("btnTogglePwd").textContent = $("proxyPass").type === "password" ? dict.btnShow : dict.btnHide;
+
+        var ul = $("troubleList");
+        ul.innerHTML = "";
+        for (var j = 0; j < dict.troubleItems.length; j++) {
+          var li = document.createElement("li");
+          li.innerHTML = dict.troubleItems[j];
+          ul.appendChild(li);
+        }
+        renderAll();
+      }
+
+      function showToast(msg) {
+        var el = $("toast");
+        el.textContent = msg;
+        el.classList.add("show");
+        setTimeout(function () {
+          el.classList.remove("show");
+        }, 2200);
+      }
+
+      function parseBypass(raw) {
+        var parts = (raw || "").split(/[\n,;]+/);
+        var out = [];
+        for (var i = 0; i < parts.length; i++) {
+          var item = parts[i].trim();
+          if (item && out.indexOf(item) === -1) {
+            out.push(item);
+          }
+        }
+        return out;
+      }
+
+      function clampInt(val, min, max, fallback) {
+        var n = parseInt(val, 10);
+        if (isNaN(n) || n < min || n > max) return fallback;
+        return n;
+      }
+
+      function buildConfigObject() {
+        return {
+          version: 1,
+          language: $("cfgLang").value || "auto",
+          theme: $("cfgTheme").value || "system",
+          proxy: {
+            enabled: $("proxyEnabled").checked,
+            type: $("proxyType").value || "http",
+            host: ($("proxyHost").value || "127.0.0.1").trim() || "127.0.0.1",
+            port: clampInt($("proxyPort").value, 1, 65535, 7897),
+            username: $("proxyUser").value || "",
+            password: $("proxyPass").value || ""
+          },
+          bridge: {
+            enabled: $("bridgeEnabled").checked,
+            listen_host: ($("bridgeHost").value || "127.0.0.1").trim() || "127.0.0.1",
+            listen_port: clampInt($("bridgePort").value, 0, 65535, 0)
+          },
+          launch: {
+            target_mode: $("targetMode").value || "auto",
+            custom_exe_path: ($("customExe").value || "").trim(),
+            disable_quic: $("disableQuic").checked,
+            inject_env: $("injectEnv").checked,
+            bypass_list: parseBypass($("bypassList").value),
+            temp_sys_proxy_seconds: clampInt($("tempSysSec").value, 5, 3600, 20)
+          },
+          guard: {
+            kill_switch: $("killSwitch").checked,
+            auto_fix_codex_toml: $("autoFixToml").checked,
+            hijack_shortcuts: $("hijackShortcuts").checked
+          }
+        };
+      }
+
+      function psQuote(str) {
+        return "'" + String(str || "").replace(/'/g, "''") + "'";
+      }
+
+      function renderAll() {
+        var cfg = buildConfigObject();
+        var dict = I18N[currentLang];
+        $("jsonPreview").textContent = JSON.stringify(cfg, null, 2) + "\n";
+
+        var banner = $("validationBanner");
+        banner.className = "alert-box";
+        if ((!cfg.proxy.enabled || cfg.proxy.type === "direct") && cfg.guard.kill_switch) {
+          banner.classList.add("alert-danger");
+          banner.textContent = dict.killWarnTip;
+        } else if (cfg.proxy.type === "socks5" && (cfg.proxy.username || cfg.proxy.password) && !cfg.bridge.enabled) {
+          banner.classList.add("alert-warn");
+          banner.textContent = dict.socksNoBridgeWarn;
+        } else {
+          banner.classList.add("alert-info");
+          banner.textContent = dict.saveTip;
+        }
+
+        var testCmd = ".\\ChatGPTProxyCli.exe --test --host " + cfg.proxy.host +
+          " --port " + cfg.proxy.port +
+          " --type " + (cfg.proxy.enabled ? cfg.proxy.type : "direct");
+        if (cfg.proxy.username) {
+          testCmd += " --user " + psQuote(cfg.proxy.username) + " --pass " + psQuote(cfg.proxy.password ? "<YOUR_PASSWORD>" : "");
+        }
+        testCmd += " --target chatgpt.com:443";
+        $("cmdTest").textContent = testCmd;
+
+        var setupCmd = ".\\doctor.ps1 -Action Setup -ProxyHost " + psQuote(cfg.proxy.host) +
+          " -ProxyPort " + cfg.proxy.port +
+          " -ProxyType " + (cfg.proxy.type === "socks5" ? "socks5" : "http");
+        $("cmdSetup").textContent = setupCmd + "\n.\\doctor.bat";
+
+        $("cmdCodex").textContent =
+          ".\\ChatGPTProxyCli.exe --doctor --fix\n" +
+          "# Or PowerShell (UTF-8 without BOM):\n" +
+          "$p=Join-Path $env:USERPROFILE '.codex\\config.toml'; New-Item -ItemType Directory -Force (Split-Path $p)|Out-Null; " +
+          "$raw=if(Test-Path $p){Get-Content $p -Raw}else{''}; " +
+          "if($raw -notmatch '(?m)^\\s*respect_system_proxy\\s*='){[IO.File]::WriteAllText($p,\"respect_system_proxy = true`r`n\"+$raw,[Text.UTF8Encoding]::new($false))}";
+
+        $("cmdLaunch").textContent =
+          "# Full GUI / CLI launch:\n" +
+          ".\\ChatGPTProxy.exe --launch\n" +
+          ".\\ChatGPTProxyCli.exe --launch --keep-alive\n\n" +
+          "# 20s OAuth login system proxy fallback:\n" +
+          ".\\ChatGPTProxyCli.exe --login-window " + cfg.launch.temp_sys_proxy_seconds + "\n\n" +
+          "# Restore all shortcuts, env vars & system proxy:\n" +
+          ".\\ChatGPTProxyCli.exe --restore\n\n" +
+          "# Lite edition (zero system modifications):\n" +
+          ".\\ChatGPTProxyLite.exe --dry-run\n" +
+          ".\\ChatGPTProxyLite.exe";
+      }
+
+      function applyPreset(name) {
+        var btns = document.querySelectorAll(".preset-btn");
+        for (var i = 0; i < btns.length; i++) {
+          btns[i].classList.toggle("active", btns[i].getAttribute("data-preset") === name);
+        }
+
+        if (name === "clash-verge") {
+          $("proxyEnabled").checked = true;
+          $("proxyType").value = "http";
+          $("proxyHost").value = "127.0.0.1";
+          $("proxyPort").value = 7897;
+          $("proxyUser").value = "";
+          $("proxyPass").value = "";
+          $("bridgeEnabled").checked = true;
+        } else if (name === "mihomo") {
+          $("proxyEnabled").checked = true;
+          $("proxyType").value = "http";
+          $("proxyHost").value = "127.0.0.1";
+          $("proxyPort").value = 7890;
+          $("proxyUser").value = "";
+          $("proxyPass").value = "";
+          $("bridgeEnabled").checked = true;
+        } else if (name === "v2rayn-socks") {
+          $("proxyEnabled").checked = true;
+          $("proxyType").value = "socks5";
+          $("proxyHost").value = "127.0.0.1";
+          $("proxyPort").value = 10808;
+          $("proxyUser").value = "";
+          $("proxyPass").value = "";
+          $("bridgeEnabled").checked = true;
+        } else if (name === "v2rayn-http") {
+          $("proxyEnabled").checked = true;
+          $("proxyType").value = "http";
+          $("proxyHost").value = "127.0.0.1";
+          $("proxyPort").value = 10809;
+          $("proxyUser").value = "";
+          $("proxyPass").value = "";
+          $("bridgeEnabled").checked = true;
+        } else if (name === "socks5-auth") {
+          $("proxyEnabled").checked = true;
+          $("proxyType").value = "socks5";
+          $("proxyHost").value = "127.0.0.1";
+          $("proxyPort").value = 1080;
+          $("bridgeEnabled").checked = true;
+        } else if (name === "direct") {
+          $("proxyEnabled").checked = false;
+          $("proxyType").value = "direct";
+        }
+        renderAll();
+      }
+
+      function normalizeEnum(val, allowed, fallback) {
+        if (typeof val !== "string") return fallback;
+        var lower = val.trim().toLowerCase();
+        return allowed.indexOf(lower) !== -1 ? lower : fallback;
+      }
+
+      function normalizeProxyType(rawType) {
+        if (typeof rawType !== "string") return "http";
+        var t = rawType.trim().toLowerCase();
+        if (t === "socks" || t === "socks5h") t = "socks5";
+        else if (t === "https") t = "http";
+        return (t === "http" || t === "socks5" || t === "direct") ? t : "http";
+      }
+
+      function loadConfigIntoForm(obj) {
+        if (!obj || typeof obj !== "object") return;
+        if (obj.language) $("cfgLang").value = normalizeEnum(obj.language, ["auto", "zh-cn", "en"], "auto");
+        if (obj.theme) $("cfgTheme").value = normalizeEnum(obj.theme, ["system", "light", "dark"], "system");
+        if (obj.proxy) {
+          $("proxyEnabled").checked = obj.proxy.enabled !== false;
+          $("proxyType").value = normalizeProxyType(obj.proxy.type);
+          $("proxyHost").value = (typeof obj.proxy.host === "string" && obj.proxy.host.trim()) ? obj.proxy.host.trim() : "127.0.0.1";
+          $("proxyPort").value = clampInt(obj.proxy.port, 1, 65535, 7897);
+          $("proxyUser").value = obj.proxy.username || "";
+          $("proxyPass").value = obj.proxy.password || "";
+        }
+        if (obj.bridge) {
+          $("bridgeEnabled").checked = obj.bridge.enabled !== false;
+          $("bridgeHost").value = (typeof obj.bridge.listen_host === "string" && obj.bridge.listen_host.trim()) ? obj.bridge.listen_host.trim() : "127.0.0.1";
+          $("bridgePort").value = clampInt(obj.bridge.listen_port, 0, 65535, 0);
+        }
+        if (obj.launch) {
+          $("targetMode").value = normalizeEnum(obj.launch.target_mode, ["auto", "msix", "standalone"], "auto");
+          $("customExe").value = obj.launch.custom_exe_path || "";
+          $("disableQuic").checked = obj.launch.disable_quic !== false;
+          $("injectEnv").checked = obj.launch.inject_env !== false;
+          $("tempSysSec").value = clampInt(obj.launch.temp_sys_proxy_seconds, 5, 3600, 20);
+          if (Array.isArray(obj.launch.bypass_list)) {
+            $("bypassList").value = obj.launch.bypass_list.join(", ");
+          }
+        }
+        if (obj.guard) {
+          $("killSwitch").checked = !!obj.guard.kill_switch;
+          $("autoFixToml").checked = obj.guard.auto_fix_codex_toml !== false;
+          $("hijackShortcuts").checked = !!obj.guard.hijack_shortcuts;
+        }
+        renderAll();
+      }
+
+      function resetDefaults() {
+        loadConfigIntoForm({
+          version: 1,
+          language: "auto",
+          theme: "system",
+          proxy: { enabled: true, type: "http", host: "127.0.0.1", port: 7897, username: "", password: "" },
+          bridge: { enabled: true, listen_host: "127.0.0.1", listen_port: 0 },
+          launch: {
+            target_mode: "auto",
+            custom_exe_path: "",
+            disable_quic: true,
+            inject_env: true,
+            bypass_list: ["localhost", "127.0.0.1", "::1", "10.*", "172.16.*", "192.168.*", "*.local"],
+            temp_sys_proxy_seconds: 20
+          },
+          guard: { kill_switch: false, auto_fix_codex_toml: true, hijack_shortcuts: false }
+        });
+      }
+
+      function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () {
+            showToast(I18N[currentLang].toastCopied);
+          }, function () {
+            fallbackCopy(text);
+          });
+        } else {
+          fallbackCopy(text);
+        }
+      }
+
+      function fallbackCopy(text) {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand("copy");
+          showToast(I18N[currentLang].toastCopied);
+        } catch (e) { }
+        document.body.removeChild(ta);
+      }
+
+      // Wire events
+      var presetBtns = document.querySelectorAll(".preset-btn");
+      for (var p = 0; p < presetBtns.length; p++) {
+        presetBtns[p].addEventListener("click", function () {
+          applyPreset(this.getAttribute("data-preset"));
+        });
+      }
+
+      var inputs = document.querySelectorAll("input, select, textarea");
+      for (var k = 0; k < inputs.length; k++) {
+        if (inputs[k].id === "fileImport") continue;
+        inputs[k].addEventListener("input", renderAll);
+        inputs[k].addEventListener("change", renderAll);
+      }
+
+      $("btnTogglePwd").addEventListener("click", function () {
+        var pwd = $("proxyPass");
+        pwd.type = pwd.type === "password" ? "text" : "password";
+        this.textContent = pwd.type === "password" ? I18N[currentLang].btnShow : I18N[currentLang].btnHide;
+      });
+
+      $("btnThemeToggle").addEventListener("click", function () {
+        applyTheme(currentTheme === "dark" ? "light" : "dark");
+      });
+
+      $("btnLangToggle").addEventListener("click", function () {
+        applyLanguage(currentLang === "zh" ? "en" : "zh");
+      });
+
+      $("btnReset").addEventListener("click", resetDefaults);
+
+      $("btnCopyJson").addEventListener("click", function () {
+        copyText($("jsonPreview").textContent);
+      });
+
+      $("btnDownloadJson").addEventListener("click", function () {
+        var content = $("jsonPreview").textContent;
+        var blob = new Blob([content], { type: "application/json;charset=utf-8" });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = "config.json";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        showToast(I18N[currentLang].toastDownloaded);
+      });
+
+      $("fileImport").addEventListener("change", function (evt) {
+        var file = evt.target.files && evt.target.files[0];
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function (e) {
+          try {
+            var parsed = JSON.parse(e.target.result);
+            loadConfigIntoForm(parsed);
+            showToast(I18N[currentLang].toastImported);
+          } catch (err) {
+            showToast(I18N[currentLang].toastImportFail);
+          }
+        };
+        reader.readAsText(file, "UTF-8");
+        evt.target.value = "";
+      });
+
+      var copyCmdBtns = document.querySelectorAll(".copy-cmd-btn");
+      for (var c = 0; c < copyCmdBtns.length; c++) {
+        copyCmdBtns[c].addEventListener("click", function () {
+          var targetId = this.getAttribute("data-target");
+          if (targetId && $(targetId)) {
+            copyText($(targetId).textContent);
+          }
+        });
+      }
+
+      applyTheme(currentTheme);
+      applyLanguage(currentLang);
+    })();
+  </script>
+</body>
+</html>

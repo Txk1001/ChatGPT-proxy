@@ -1,0 +1,20 @@
+# Build artifacts
+bin/
+dist/
+output/
+output-lite/
+*.exe
+*.pdb
+*.zip
+
+# User & runtime logs
+logs/
+*.log
+sysproxy-backup.json
+portable.flag
+
+# IDE & OS
+.vs/
+.vscode/
+Thumbs.db
+Desktop.ini
