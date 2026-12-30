@@ -993,7 +993,7 @@ function Invoke-InstallerMain {
     if (-not $Yes -and -not $Lite -and -not $Uninstall -and -not $DryRun) {
         Write-Host ""
         Write-Host "请选择操作:" -ForegroundColor White
-        Write-Host "  [1] 完整安装（推荐：Agy-Proxy 风格 WebUI 控制台 + 系统托盘 + CLI + 代理桥 + Codex 修复）"
+        Write-Host "  [1] 完整安装（推荐：GUI 托盘控制台 + CLI + 代理桥 + Codex 修复）"
         Write-Host "  [2] 只用 Lite（单次无驻留启动器，绝不修改环境变量/快捷方式/TOML）"
         Write-Host "  [3] 完全卸载（恢复快捷方式/环境变量/系统代理备份并清理程序）"
         Write-Host "  [0] 退出"
@@ -1130,7 +1130,7 @@ function Invoke-InstallerMain {
     if ($Lite) {
         Write-Host ("  启动方式: {0}" -f (Join-Path $targetDir "ChatGPTProxyLite.exe")) -ForegroundColor White
     } else {
-        Write-Host ("  WebUI 控制台: {0}" -f (Join-Path $targetDir "ChatGPTProxy.exe")) -ForegroundColor White
+        Write-Host ("  GUI 控制台: {0}" -f (Join-Path $targetDir "ChatGPTProxy.exe")) -ForegroundColor White
         Write-Host ("  命令行工具: {0}" -f (Join-Path $targetDir "ChatGPTProxyCli.exe")) -ForegroundColor White
         Write-Host ("  配置向导页: {0}" -f (Join-Path $targetDir "START-HERE.html")) -ForegroundColor White
     }

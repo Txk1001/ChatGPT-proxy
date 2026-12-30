@@ -125,13 +125,13 @@
 
 ---
 
-## 4. Agy-Proxy 风格 WebUI 控制台与离线配置向导 (`START-HERE.html`)
+## 4. 离线可视化配置向导 (`START-HERE.html`)
 
-- **Full 版 WebUI 控制台（v1.1.0 起）**：直接运行 `ChatGPTProxy.exe`，内置 `HttpListener` 本地服务端会打开 **Agy-Proxy 风格左侧边栏控制台**（通过 Microsoft Edge `--app` 模式呈现无边框独立桌面窗口，并驻留系统托盘；未检测到 Edge 时自动回退默认浏览器）。在控制台中可直接扫描代理端口、测试 TLS 连通性、热保存 `config.json`、管理 Kill Switch、修复 Codex 配置、开启 20 秒临时登录系统代理并查看实时隧道日志。
-- **纯静态离线向导 (`START-HERE.html`)**：源码位于 `resources/config-web/index.html`，可脱离 `ChatGPTProxy.exe` 直接双击以 `file://` 打开（适合 Lite 版或预配置阶段）：
-  1. 导入现有的 `config.json` 或从预设模板起步；
-  2. 填写代理类型、地址、端口、认证信息与 Kill Switch 开关；
-  3. 点击导出生成标准 `config.json` 并保存到配置目录，随后运行 `doctor.bat` 验证连通性。
+发布包内的 `START-HERE.html`（源码位于 `resources/config-web/index.html`）是纯静态离线网页，可直接双击通过 `file://` 打开：
+
+1. 导入现有的 `config.json` 或从预设模板起步；
+2. 填写代理类型、地址、端口、认证信息与 Kill Switch 开关；
+3. 点击导出生成标准 `config.json` 并保存到配置目录，随后运行 `doctor.bat` 验证连通性。
 
 ---
 

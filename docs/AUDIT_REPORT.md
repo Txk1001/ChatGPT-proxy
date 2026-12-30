@@ -3,11 +3,25 @@
 > **审查角色**：总审查与监管智能体 (Lead Architect & QA Supervisor)  
 > **基准契约**：`docs/ARCHITECTURE.md` (含 v1.1.0 §5) & `EXECUTION_PLAN.md`  
 > **实测编译器基线**：Windows PowerShell `5.1.26100.10248` | `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` (`14.8.10001.0`, C# 5)  
-> **最后更新**：2026-12-30 (`v1.1.3` HKCU 注册表毫秒级环境变量写入 + 3 轮全量验收通过 — `FINAL_APPROVED`)
+> **最后更新**：2026-12-30 (`v1.1.4` 回退独立 WinForms 窗口并保留 v1.1.1~v1.1.3 核心修复 + 三轮全量验收通过 — `FINAL_APPROVED`)
 
 ---
 
-## 一、`v1.1.3` 用户级代理环境变量写入/清理毫秒级优化与三轮复审（2026-12-30）
+## 一、`v1.1.4` 回退独立 WinForms 窗口、UI 设计方案归档与三轮复审（2026-12-30）
+
+1. **回退策略**：应用户需求回退 `v1.1.0` 的 Edge `--app` WebUI 改造，移除 `AppWindowLauncher.cs`、`ConsoleAssets.cs`、`LocalWebUiServer.cs`、`TrayHostContext.cs`，从 `03d6062` 精确恢复原版独立 WinForms 控制台（`MainForm.cs`、`ThemePalette.cs`、`UiControls.cs`、`I18nStrings.cs`、`Program.cs`）及配套文档与 `START-HERE.html`，同时**完整保留 `v1.1.1`~`v1.1.3` 修复的所有 Core/Doctor/Launcher 改进**（TLS 1.3/1.2 握手、PS 5.1 单元素数组、异步 `HKCU\Environment` 写入、未代理 ChatGPT 重启注入）与对应回归测试。
+2. **新增独立窗口 UI 设计规范**：新增 [docs/UI_DESIGN_SPEC.md](UI_DESIGN_SPEC.md)，系统定位旧版高 DPI 截断/重叠根因并给出完整的设计 Token、表格流式高 DPI 布局及接口契约，供后续其他 AI 直接优化重构。
+3. **三轮全量复验结果 (`v1.1.4`) — `FINAL_APPROVED`**：
+   - **Round 1** (`.\build.ps1 -Clean -RunTests`)：退出码 `0`；`RunTests.cs` `Passed=17, Failed=0`；`test-scripts.ps1` `Passed=11, Failed=0`；`test-e2e.ps1` `Passed=5, Failed=0`。
+   - **Round 2** (`GITHUB_ACTIONS=true` 模拟 CI)：退出码 `0`；`RunTests.cs` `Passed=17, Failed=0`；`test-scripts.ps1` `Passed=11, Failed=0`；`test-e2e.ps1` `Passed=5, Failed=0`。
+   - **Round 3** (`.\build.ps1 -Lite -RunTests` + `package-release.ps1`)：Lite 验收 `17 + 11 + 2` 全部通过（退出码 `0`），生成 `v1.1.4` 三端归档包与 `dist/SHA256SUMS.txt`：
+     - `ChatGPT-proxy-v1.1.4-win-x64.zip` (`SHA256`: `aa223be60b3e0fa99a7f3d9915053575d7f51592efd26ce7e94df97df8954adf`)
+     - `ChatGPT-proxy-v1.1.4-lite-win-x64.zip` (`SHA256`: `8cd753cd7c9f45dd5db728c2a588485840fde77191f31efd9d64b1195f6383b7`)
+     - `ChatGPT-proxy-v1.1.4-portable-cli-x64.zip` (`SHA256`: `f3127840cd571cf17e3bde6522b14eaf3cc21cda4cab94fb60654ce43adf4fc5`)
+
+---
+
+### 热修复记录：`v1.1.3` 用户级代理环境变量写入/清理毫秒级优化与三轮复审（2026-12-30）
 
 1. **绕过 `Environment.SetEnvironmentVariable(..., User)` 的 5.4s×5 串行广播卡顿**：
    - **根因**：真机实测基准表明 `.NET` `Environment.SetEnvironmentVariable(name, val, EnvironmentVariableTarget.User)` 单次内部调用同步 `SendMessageTimeout(HWND_BROADCAST)` 耗时约 `5.35s`（写入与清理 5 个变量各耗时约 `27s`），直接卡死 `ChatGPTProxy.exe --launch` UI 线程。

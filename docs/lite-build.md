@@ -11,7 +11,7 @@
 | **本地多协议代理桥**（HTTP CONNECT + SOCKS5 入站 → 上游 HTTP/SOCKS5 认证） | ✅ | ✅ |
 | **Kill Switch 防直连熔断** | ✅ | ✅ |
 | **MSIX COM (`IApplicationActivationManager`) 与独立版拉起** | ✅ | ✅ |
-| **Agy-Proxy 风格左侧边栏 WebUI 控制台**（内置 `HttpListener` + Edge `--app` 无边框独立窗口 + 系统托盘 + 实时隧道日志） | ✅ (`ChatGPTProxy.exe`) | ❌ |
+| **桌面图形控制台 + 系统托盘 + 实时隧道日志窗口** | ✅ (`ChatGPTProxy.exe`) | ❌ |
 | **独立 CLI 诊断与工具集** | ✅ (`ChatGPTProxyCli.exe`) | ❌ |
 | **离线配置向导 (`START-HERE.html`) 与体检脚本 (`doctor.bat`)** | ✅ | ✅ |
 | **修改用户级代理环境变量 (`HTTP_PROXY` / `HTTPS_PROXY` 等)** | 按配置 (`launch.inject_env`) | ❌ **绝对禁止** |
@@ -25,7 +25,7 @@
 ## 2. 如何选择？
 
 - **推荐绝大多数用户选择 Full 完整版**：
-  - 提供 **Agy-Proxy 风格左侧边栏 WebUI 控制台**（Edge `--app` 无边框独立窗口 + 系统托盘）、实时隧道连接日志、一键 20 秒 OAuth 登录系统代理窗口、Kill Switch 开关与 Codex `config.toml` 自动修复。
+  - 提供托盘控制台、实时连接日志、一键 20 秒 OAuth 登录系统代理窗口、Kill Switch 开关与 Codex `config.toml` 自动修复。
 - **以下场景建议选择 Lite 精简版**：
   - 公司终端 / 受控环境（如严格 EDR 审计），要求**零注册表改动、零环境变量写入、零快捷方式修改**；
   - 只需要临时通过带密码的 SOCKS5 / HTTP 代理启动一次 ChatGPT Desktop，关掉 ChatGPT 后希望工具自动退出、不留后台常驻进程；

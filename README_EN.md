@@ -39,7 +39,6 @@ Using Windows ChatGPT Desktop (especially the Microsoft Store MSIX package `Open
 
 **ChatGPT-proxy** solves all of these with zero external runtime dependencies (pure C# 5 / .NET Framework 4.8, works out-of-the-box on Windows 10/11):
 
-- **Agy-Proxy style left-sidebar WebUI console (v1.1.0)**: `ChatGPTProxy.exe` hosts a local `HttpListener` server and opens a **Microsoft Edge `--app` frameless desktop window** alongside a persistent system tray icon for configuration, port scanning, TLS probing, live tunnel logs, and one-click launch;
 - Dynamically resolves `OpenAI.Codex` MSIX (`AppxManifest.xml` AUMID) and launches it via Windows COM `IApplicationActivationManager` with Chromium proxy flags (survives Store auto-updates), plus standalone `ChatGPT.exe` support;
 - Built-in single-port multi-protocol **Local Proxy Bridge**: auto-detects inbound `HTTP CONNECT` and `SOCKS5`, forwarding to upstream **SOCKS5 (with RFC 1929 auth)**, **HTTP CONNECT (with Basic auth)**, or direct;
 - **Kill Switch circuit breaker**: keeps the local bridge socket open and rejects connections with `HTTP 503` / `SOCKS5 0x01` whenever upstream is disabled or broken — never letting clients silently fall back to direct connections;
@@ -99,7 +98,7 @@ Append parameters after `& $s @args }`, e.g., `... & $s @args } -ProxyPort 7897 
 | `-ProxyHost <host>` | Override upstream proxy host (default `127.0.0.1`) |
 | `-ProxyPort <port>` | Override upstream proxy port (default: auto-detect) |
 | `-ProxyType http\|socks5` | Override upstream proxy protocol (default: auto-probe) |
-| `-Version <ver>` | Install a specific version (e.g. `1.1.0`; default: latest Release) |
+| `-Version <ver>` | Install a specific version (e.g. `1.0.0`; default: latest Release) |
 | `-InstallDir <dir>` | Custom install folder (default: `%LOCALAPPDATA%\ChatGPT-proxy`) |
 | `-Lite` | Deploy Lite edition only (never modifies env vars, shortcuts, or `~/.codex/config.toml`) |
 | `-Uninstall` | Full uninstall: restore shortcuts, env vars, and sysproxy backups; keep `config.json` |
@@ -113,7 +112,7 @@ Download from [Releases](https://github.com/Txk1001/ChatGPT-proxy/releases):
 
 | Release Asset | Contents & Use Case |
 |:--|:--|
-| `ChatGPT-proxy-vX-win-x64.zip` | **Full Edition**: `ChatGPTProxy.exe` (Agy-Proxy style left-sidebar WebUI console + Edge App window + system tray), `ChatGPTProxyCli.exe`, `START-HERE.html`, `doctor.ps1`, `doctor.bat`, `setup.bat`, `config.example.json` |
+| `ChatGPT-proxy-vX-win-x64.zip` | **Full Edition**: `ChatGPTProxy.exe` (tray GUI), `ChatGPTProxyCli.exe`, `START-HERE.html`, `doctor.ps1`, `doctor.bat`, `setup.bat`, `config.example.json` |
 | `ChatGPT-proxy-vX-lite-win-x64.zip` | **Lite Edition**: `ChatGPTProxyLite.exe` (non-resident single-run launcher), `START-HERE.html`, `doctor.ps1`, `doctor.bat`, `config.example.json` |
 | `ChatGPT-proxy-vX-portable-cli-x64.zip` | **Portable CLI**: `ChatGPTProxyCli.exe` + `portable.flag` + wizard & doctor tools (stores config/logs alongside EXE) |
 | `SHA256SUMS.txt` | Lowercase SHA256 checksum manifest |
@@ -140,7 +139,7 @@ See [docs/lite-build.md](docs/lite-build.md) for a detailed comparison between F
 
 ## Configuration
 
-Default location: `%LOCALAPPDATA%\ChatGPT-proxy\config.json` (overridden by `CHATGPT_PROXY_HOME`, or side-by-side `portable.flag` / `config.json`). Launch `ChatGPTProxy.exe` to edit and apply settings live in the **Agy-Proxy style left-sidebar WebUI console** (`HttpListener` + Edge `--app` frameless window + system tray), or open `START-HERE.html` offline to import/export `config.json`. See [docs/configuration.md](docs/configuration.md) for every field.
+Default location: `%LOCALAPPDATA%\ChatGPT-proxy\config.json` (overridden by `CHATGPT_PROXY_HOME`, or side-by-side `portable.flag` / `config.json`). See [docs/configuration.md](docs/configuration.md) for every field and `START-HERE.html` for the offline visual config editor.
 
 ---
 
