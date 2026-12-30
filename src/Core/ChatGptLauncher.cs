@@ -533,6 +533,20 @@ namespace ChatGptProxy.Core
             uint uTimeout,
             out UIntPtr lpdwResult);
 
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, int dwProcessId);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr hObject);
+
+        [DllImport("ntdll.dll")]
+        private static extern int NtQueryInformationProcess(
+            IntPtr processHandle,
+            int processInformationClass,
+            byte[] processInformation,
+            int processInformationLength,
+            out int returnLength);
+
         private enum ActivateOptions
         {
             None = 0x00000000,
@@ -674,6 +688,13 @@ namespace ChatGptProxy.Core
 
             string args = BuildChromiumArgs(effective, effectiveProxyPort);
             AppLogger.Info("Launcher", string.Format("准备启动 ChatGPT ({0}): args={1}", install.InstallType, args));
+
+            bool isChatGptProcess = install.InstallType == "msix" ||
+                string.Equals(Path.GetFileNameWithoutExtension(install.ExecutablePath), "ChatGPT", StringComparison.OrdinalIgnoreCase);
+            if (!string.IsNullOrEmpty(proxyUrl) && isChatGptProcess)
+            {
+                EnsureRunningChatGptUsesProxy(proxyUrl);
+            }
 
             if (install.InstallType == "msix")
             {
@@ -890,23 +911,126 @@ namespace ChatGptProxy.Core
             return "";
         }
 
-        private static void BroadcastEnvironmentChange()
+        private static void EnsureRunningChatGptUsesProxy(string expectedProxyUrl)
         {
+            if (string.IsNullOrWhiteSpace(expectedProxyUrl))
+            {
+                return;
+            }
+
+            Process[] procs = Process.GetProcessesByName("ChatGPT");
+            if (procs == null || procs.Length == 0)
+            {
+                return;
+            }
+
+            bool hasMatchingProxy = false;
             try
             {
-                UIntPtr ignored;
-                SendMessageTimeout(
-                    new IntPtr(HWND_BROADCAST),
-                    WM_SETTINGCHANGE,
-                    IntPtr.Zero,
-                    "Environment",
-                    SMTO_ABORTIFHUNG,
-                    3000,
-                    out ignored);
+                for (int i = 0; i < procs.Length; i++)
+                {
+                    string cmd = TryGetProcessCommandLine(procs[i].Id);
+                    if (!string.IsNullOrEmpty(cmd) &&
+                        cmd.IndexOf("--proxy-server", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                        cmd.IndexOf(expectedProxyUrl, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        hasMatchingProxy = true;
+                        break;
+                    }
+                }
+            }
+            finally
+            {
+                DisposeProcessArray(procs);
+            }
+
+            if (hasMatchingProxy)
+            {
+                AppLogger.Info("Launcher", string.Format("检测到 ChatGPT 已携带目标代理参数 ({0}) 运行，将直接前置激活窗口。", expectedProxyUrl));
+                return;
+            }
+
+            AppLogger.Info("Launcher", string.Format("检测到运行中的 ChatGPT 未配置目标代理 ({0})，正在重启以注入代理参数...", expectedProxyUrl));
+            StopRunningChatGpt(5000);
+            Thread.Sleep(250);
+        }
+
+        internal static string TryGetProcessCommandLine(int pid)
+        {
+            if (pid <= 0)
+            {
+                return null;
+            }
+
+            const uint ProcessQueryLimitedInformation = 0x1000;
+            const int ProcessCommandLineInformation = 60;
+            IntPtr hProcess = OpenProcess(ProcessQueryLimitedInformation, false, pid);
+            if (hProcess == IntPtr.Zero)
+            {
+                return null;
+            }
+
+            try
+            {
+                int needed = 0;
+                byte[] buf = new byte[4096];
+                int status = NtQueryInformationProcess(hProcess, ProcessCommandLineInformation, buf, buf.Length, out needed);
+                if (status != 0 && needed > buf.Length && needed <= 65536)
+                {
+                    buf = new byte[needed];
+                    status = NtQueryInformationProcess(hProcess, ProcessCommandLineInformation, buf, buf.Length, out needed);
+                }
+
+                int headerSize = IntPtr.Size == 8 ? 16 : 8;
+                if (status != 0 || needed < headerSize)
+                {
+                    return null;
+                }
+
+                ushort byteLen = BitConverter.ToUInt16(buf, 0);
+                if (byteLen == 0)
+                {
+                    return "";
+                }
+                if (headerSize + byteLen > needed || headerSize + byteLen > buf.Length)
+                {
+                    return null;
+                }
+
+                return Encoding.Unicode.GetString(buf, headerSize, byteLen);
             }
             catch (Exception)
             {
+                return null;
             }
+            finally
+            {
+                CloseHandle(hProcess);
+            }
+        }
+
+        private static void BroadcastEnvironmentChange()
+        {
+            // Async fire-and-forget: HWND_BROADCAST sends sequentially across hung top-level windows
+            // and can block Launch/UI threads for 25+ seconds if done synchronously.
+            ThreadPool.QueueUserWorkItem(delegate(object state)
+            {
+                try
+                {
+                    UIntPtr ignored;
+                    SendMessageTimeout(
+                        new IntPtr(HWND_BROADCAST),
+                        WM_SETTINGCHANGE,
+                        IntPtr.Zero,
+                        "Environment",
+                        SMTO_ABORTIFHUNG,
+                        500,
+                        out ignored);
+                }
+                catch (Exception)
+                {
+                }
+            });
         }
 
         private static void DisposeProcessArray(Process[] procs)

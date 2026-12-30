@@ -3,11 +3,29 @@
 > **审查角色**：总审查与监管智能体 (Lead Architect & QA Supervisor)  
 > **基准契约**：`docs/ARCHITECTURE.md` (含 v1.1.0 §5) & `EXECUTION_PLAN.md`  
 > **实测编译器基线**：Windows PowerShell `5.1.26100.10248` | `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` (`14.8.10001.0`, C# 5)  
-> **最后更新**：2026-12-30 (`v1.1.1` 真机实测修复与 3 轮全量验收通过 — `FINAL_APPROVED`)
+> **最后更新**：2026-12-30 (`v1.1.2` 启动注入与异步广播修复 + 3 轮全量验收通过 — `FINAL_APPROVED`)
 
 ---
 
-## 一、`v1.1.1` 真机实测缺陷修复与三轮复审（2026-12-30）
+## 一、`v1.1.2` 真机启动实测优化与三轮复审（2026-12-30）
+
+1. **异步环境变量变更广播 (`src/Core/ChatGptLauncher.cs`)**：
+   - **根因**：`BroadcastEnvironmentChange()` 使用同步 `SendMessageTimeout(HWND_BROADCAST, WM_SETTINGCHANGE, ..., 3000)` 依次等待存在无响应顶层窗口的桌面会话，实测导致 `--launch` 启动链路阻塞长达 `26.7s`。
+   - **修复**：改为 `ThreadPool.QueueUserWorkItem` 异步触发 `500ms` 超时广播，使 WebUI / 托盘 / CLI 启动即时响应（`< 1s`）。
+2. **已运行无代理 ChatGPT 进程检测与注入重启 (`src/Core/ChatGptLauncher.cs`)**：
+   - **根因**：若用户预先打开了未携带 `--proxy-server` 的 `ChatGPT.exe`，后续通过 COM 激活 Chromium 单实例会被旧进程吞掉代理参数。
+   - **修复**：新增 `TryGetProcessCommandLine`（基于 `NtQueryInformationProcess` `ProcessCommandLineInformation=60`，无额外 `.dll` 依赖）与 `EnsureRunningChatGptUsesProxy`：仅当现有 `ChatGPT.exe` 未携带目标 `--proxy-server` 时优雅重启注入；已携带相同代理端口则直接前置窗口。同步在 `tests/RunTests.cs` 新增 `TryGetProcessCommandLine` 单元测试，并将 `build.ps1` `$DefaultVersion` 升至 `"1.1.2"`。
+3. **三轮全量复验结果 (`v1.1.2`) — `FINAL_APPROVED`**：
+   - **Round 1** (`.\build.ps1 -Clean -RunTests`)：退出码 `0`；`RunTests.cs` `Passed=20, Failed=0`；`test-scripts.ps1` `Passed=11, Failed=0`；`test-e2e.ps1` `Passed=6, Failed=0`。
+   - **Round 2** (`GITHUB_ACTIONS=true` 模拟 CI)：退出码 `0`；`RunTests.cs` `Passed=20, Failed=0`；`test-scripts.ps1` `Passed=11, Failed=0`；`test-e2e.ps1` `Passed=6, Failed=0`。
+   - **Round 3** (`.\build.ps1 -Lite -RunTests` + `package-release.ps1`)：Lite 验收 `20 + 11 + 2` 全部通过（退出码 `0`），生成 `v1.1.2` 三端归档包与 `dist/SHA256SUMS.txt`：
+     - `ChatGPT-proxy-v1.1.2-win-x64.zip` (`SHA256`: `4be38defd8c54e1984ec3128be7508f9b9a8457e9bac497d6bbf3ce241bbade7`)
+     - `ChatGPT-proxy-v1.1.2-lite-win-x64.zip` (`SHA256`: `7e8767912a194112a7475258578b7c6d2c70d7f8796b477911e09255b0c1f4bf`)
+     - `ChatGPT-proxy-v1.1.2-portable-cli-x64.zip` (`SHA256`: `0b7c3bdc4e37e760e450764a42a8c72f0fd1666c86d3751785232c7c20c87072`)
+
+---
+
+## 二、`v1.1.1` 真机实测缺陷修复与三轮复审（2026-12-30）
 
 > 在真机运行 `v1.1.0` 在线安装与 `chatgpt.com:443` 实测时定位到两项仅在真实 Windows 客户端环境触发的问题，已完成修复与回归用例补充；注：本轮 `core-engineer` 与 `ops-docs-engineer` 完成代码写入后在回复汇报阶段触发平台模型配额 `429 RESOURCE_EXHAUSTED`，后续由总协调器按规范直接补齐回归测试与 3 轮全量复测验证。
 
@@ -28,7 +46,7 @@
 
 ---
 
-## 二、`v1.1.0` 迭代任务完成度监控看板（WebUI 左侧边栏控制台改造）
+## 三、`v1.1.0` 迭代任务完成度监控看板（WebUI 左侧边栏控制台改造）
 
 > **迭代目标**：移除旧版 DPI 截断的 WinForms 多卡片控制台，改造为 `Agy-Proxy` 风格左侧边栏 WebUI 控制台（本地 `HttpListener` + Edge `--app` + 托盘常驻），完成多轮全量测试与发布打包验收。
 
@@ -42,7 +60,7 @@
 
 ---
 
-## 三、`v1.1.0` Wave 1/2/3 代码审查与整改闭环明细
+## 四、`v1.1.0` Wave 1/2/3 代码审查与整改闭环明细
 
 ### 2.1 `docs/ARCHITECTURE.md` §5 契约与 `ops-docs-engineer` 交付：**PASS**
 - `build.ps1` (`$DefaultVersion = "1.1.0"`，第 458–464 行纳入 `LocalWebUiServer.cs` 与 `ConsoleAssets.cs` 至 `RunTests.exe`)、`scripts/install-online.ps1`、`.github/workflows/release.yml`、`README.md`、`README_EN.md`、`docs/configuration.md`、`docs/doctor.md`、`docs/lite-build.md` 均通过 UTF-8 BOM 与 PS 5.1 AST 校验。
@@ -60,7 +78,7 @@
 
 ---
 
-## 四、`v1.1.0` Wave 3 多轮全量实机验收记录
+## 五、`v1.1.0` Wave 3 多轮全量实机验收记录
 
 ### Round 1：正常模式全量构建与测试 (`.\build.ps1 -Clean -RunTests`) — **PASS**
 - **构建产物**：`src\Core` 独立门禁通过；`ChatGPTProxy.exe`、`ChatGPTProxyCli.exe`、`ChatGPTProxyLite.exe`（版本 `1.1.0`）全部 `-warn:4 -warnaserror+` 零警告通过。
@@ -90,7 +108,7 @@
 
 ---
 
-## 五、`v1.1.0` 迭代审查追踪清单（全部闭环）
+## 六、`v1.1.0` 迭代审查追踪清单（全部闭环）
 
 | ID | 审查项 | 所属波次 | 状态 |
 | :---: | :--- | :---: | :---: |
@@ -103,6 +121,6 @@
 
 ---
 
-## 六、历史基线归档：`v1.0.0` 终审结论 (`FINAL_APPROVED`)
+## 七、历史基线归档：`v1.0.0` 终审结论 (`FINAL_APPROVED`)
 
 - **`v1.0.0` 审查与验收**：于 2026-12-29 完成全仓 4 大模块代码审查与 Round 1/2/3 多轮全量验收（`17 + 10 + 5` 全部通过），提交 `bec70b6` ~ `03d6062`。

@@ -1144,6 +1144,11 @@ namespace ChatGptProxy.Tests
             {
                 AssertEqual("msix", forcedMsix.InstallType, "installed forced msix has InstallType=msix");
             }
+
+            // Verify Win32 ProcessCommandLineInformation inspection on current process
+            string selfCmd = ComLauncher.TryGetProcessCommandLine(Process.GetCurrentProcess().Id);
+            AssertTrue(!string.IsNullOrWhiteSpace(selfCmd), "TryGetProcessCommandLine returns non-empty for current process");
+            AssertContains(selfCmd.ToLowerInvariant(), "runtests", "current test process cmdline contains RunTests");
         }
 
         private static void TestCodexConfigFixerCasesAndNoBom()
