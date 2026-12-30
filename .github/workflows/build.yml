@@ -1,0 +1,100 @@
+name: CI Build
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build Full + Lite & Run Tests (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read version from build.ps1
+        shell: pwsh
+        run: |
+          $match = Select-String -LiteralPath .\build.ps1 -Pattern '^\s*\$DefaultVersion\s*=\s*"([^"]+)"'
+          if (-not $match) {
+            Write-Error "Failed to read `$DefaultVersion from build.ps1"
+            exit 1
+          }
+          $ver = $match.Matches[0].Groups[1].Value
+          "BUILD_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Build version: $ver"
+
+      - name: Validate PowerShell 5.1 AST & UTF-8 BOM
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $psFiles = Get-ChildItem -Path . -Filter "*.ps1" -Recurse -File | Where-Object { $_.FullName -notmatch '\\(output|output-lite|dist|bin)\\' }
+          foreach ($f in $psFiles) {
+            $bytes = [System.IO.File]::ReadAllBytes($f.FullName)
+            if ($bytes.Length -lt 3 -or $bytes[0] -ne 0xEF -or $bytes[1] -ne 0xBB -or $bytes[2] -ne 0xBF) {
+              throw "Missing UTF-8 BOM: $($f.FullName)"
+            }
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors -and $errors.Count -gt 0) {
+              $msg = ($errors | ForEach-Object { "$($_.Extent.StartLineNumber): $($_.Message)" }) -join "; "
+              throw "AST parse error in $($f.FullName): $msg"
+            }
+            Write-Host "[AST+BOM OK] $($f.FullName)"
+          }
+
+      - name: Build Full + Lite & Run Tests (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          & .\build.ps1 -Clean -RunTests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package Release Archives & SHA256SUMS.txt
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          & .\scripts\package-release.ps1 | Out-Host
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $sumsPath = Join-Path (Get-Location) "dist\SHA256SUMS.txt"
+          if (-not (Test-Path -LiteralPath $sumsPath)) {
+            throw "Missing dist\SHA256SUMS.txt"
+          }
+          foreach ($line in (Get-Content -LiteralPath $sumsPath -Encoding UTF8)) {
+            if ($line -match '^([0-9a-f]{64})  (.+)$') {
+              $expected = $Matches[1]
+              $file = Join-Path (Join-Path (Get-Location) "dist") $Matches[2]
+              $actual = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($actual -ne $expected) {
+                throw "Checksum mismatch for $($Matches[2]): expected $expected, got $actual"
+              }
+              Write-Host "[SHA256 OK] $($Matches[2]) ($actual)"
+            } else {
+              throw "Invalid SHA256SUMS line format: $line"
+            }
+          }
+
+      - name: Upload Build & Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: chatgpt-proxy-v${{ env.BUILD_VERSION }}-win-x64-artifacts
+          path: |
+            output/**
+            output-lite/**
+            dist/**
+          if-no-files-found: error
+          retention-days: 7
