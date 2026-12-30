@@ -3,11 +3,26 @@
 > **审查角色**：总审查与监管智能体 (Lead Architect & QA Supervisor)  
 > **基准契约**：`docs/ARCHITECTURE.md` (含 v1.1.0 §5) & `EXECUTION_PLAN.md`  
 > **实测编译器基线**：Windows PowerShell `5.1.26100.10248` | `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` (`14.8.10001.0`, C# 5)  
-> **最后更新**：2026-12-30 (`v1.1.2` 启动注入与异步广播修复 + 3 轮全量验收通过 — `FINAL_APPROVED`)
+> **最后更新**：2026-12-30 (`v1.1.3` HKCU 注册表毫秒级环境变量写入 + 3 轮全量验收通过 — `FINAL_APPROVED`)
 
 ---
 
-## 一、`v1.1.2` 真机启动实测优化与三轮复审（2026-12-30）
+## 一、`v1.1.3` 用户级代理环境变量写入/清理毫秒级优化与三轮复审（2026-12-30）
+
+1. **绕过 `Environment.SetEnvironmentVariable(..., User)` 的 5.4s×5 串行广播卡顿**：
+   - **根因**：真机实测基准表明 `.NET` `Environment.SetEnvironmentVariable(name, val, EnvironmentVariableTarget.User)` 单次内部调用同步 `SendMessageTimeout(HWND_BROADCAST)` 耗时约 `5.35s`（写入与清理 5 个变量各耗时约 `27s`），直接卡死 `ChatGPTProxy.exe --launch` UI 线程。
+   - **修复**：在 `src/Core/ChatGptLauncher.cs` 新增 `WriteUserEnvVarBatch` 直接批量更新 `HKCU\Environment` 并同步更新当前进程环境，再执行单次异步广播；同步将 `scripts/doctor.ps1` (`Clear-ManagedUserProxyEnv` / `Invoke-WinINetAndEnvBroadcast`) 与 `scripts/install-online.ps1` 改为直接注册表操作与 C# `ThreadPool` 异步广播，并将 `build.ps1` `$DefaultVersion` 升至 `"1.1.3"`。
+2. **三轮全量复验结果 (`v1.1.3`) — `FINAL_APPROVED`**：
+   - **Round 1** (`.\build.ps1 -Clean -RunTests`)：退出码 `0`；`RunTests.cs` `Passed=20, Failed=0`；`test-scripts.ps1` `Passed=11, Failed=0`；`test-e2e.ps1` `Passed=6, Failed=0`。
+   - **Round 2** (`GITHUB_ACTIONS=true` 模拟 CI)：退出码 `0`；`RunTests.cs` `Passed=20, Failed=0`；`test-scripts.ps1` `Passed=11, Failed=0`；`test-e2e.ps1` `Passed=6, Failed=0`。
+   - **Round 3** (`.\build.ps1 -Lite -RunTests` + `package-release.ps1`)：Lite 验收 `20 + 11 + 2` 全部通过（退出码 `0`），生成 `v1.1.3` 三端归档包与 `dist/SHA256SUMS.txt`：
+     - `ChatGPT-proxy-v1.1.3-win-x64.zip` (`SHA256`: `ca4fd5479802dba3818cda4ac2783d8f49bfe1391affe533375d64781fd8b6c8`)
+     - `ChatGPT-proxy-v1.1.3-lite-win-x64.zip` (`SHA256`: `b93a335e87e36afcbcb53e5916dfde92bbc7ec72276dbce8270be6a4ee57611c`)
+     - `ChatGPT-proxy-v1.1.3-portable-cli-x64.zip` (`SHA256`: `415572bb54d67be13a3f7c9dafdd7f3e72b3029edcae51a2da21ffb321492340`)
+
+---
+
+### 热修复记录：`v1.1.2` 真机启动实测优化与三轮复审（2026-12-30）
 
 1. **异步环境变量变更广播 (`src/Core/ChatGptLauncher.cs`)**：
    - **根因**：`BroadcastEnvironmentChange()` 使用同步 `SendMessageTimeout(HWND_BROADCAST, WM_SETTINGCHANGE, ..., 3000)` 依次等待存在无响应顶层窗口的桌面会话，实测导致 `--launch` 启动链路阻塞长达 `26.7s`。

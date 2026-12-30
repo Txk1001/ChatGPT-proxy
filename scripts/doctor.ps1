@@ -877,12 +877,22 @@ function Invoke-WinINetAndEnvBroadcast {
         $sig = @'
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 public static class CgpNativeRefresh {
     [DllImport("wininet.dll", SetLastError = true)]
     public static extern bool InternetSetOption(IntPtr hInternet, int dwOption, IntPtr lpBuffer, int dwBufferLength);
 
     [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
     public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
+
+    public static void BroadcastEnvAsync() {
+        ThreadPool.QueueUserWorkItem(delegate(object state) {
+            try {
+                UIntPtr res = UIntPtr.Zero;
+                SendMessageTimeout((IntPtr)0xffff, 0x001A, UIntPtr.Zero, "Environment", 2, 500, out res);
+            } catch { }
+        });
+    }
 }
 '@
         if (-not ([System.Management.Automation.PSTypeName]"CgpNativeRefresh").Type) {
@@ -890,8 +900,7 @@ public static class CgpNativeRefresh {
         }
         [void][CgpNativeRefresh]::InternetSetOption([IntPtr]::Zero, 39, [IntPtr]::Zero, 0)
         [void][CgpNativeRefresh]::InternetSetOption([IntPtr]::Zero, 37, [IntPtr]::Zero, 0)
-        $res = [UIntPtr]::Zero
-        [void][CgpNativeRefresh]::SendMessageTimeout([IntPtr]0xffff, 0x001A, [UIntPtr]::Zero, "Environment", 2, 1500, [ref]$res)
+        [CgpNativeRefresh]::BroadcastEnvAsync()
     } catch { }
 }
 
@@ -932,12 +941,24 @@ function Restore-TempSystemProxyBackup {
 
 function Clear-ManagedUserProxyEnv {
     $cleared = 0
-    foreach ($name in $script:ProxyEnvVarNames) {
-        $cur = [System.Environment]::GetEnvironmentVariable($name, "User")
-        if ($null -ne $cur) {
-            [System.Environment]::SetEnvironmentVariable($name, $null, "User")
-            $cleared++
+    $envKey = $null
+    try {
+        $envKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment", $true)
+    } catch { $envKey = $null }
+    try {
+        foreach ($name in $script:ProxyEnvVarNames) {
+            $cur = [System.Environment]::GetEnvironmentVariable($name, "User")
+            if ($null -ne $cur) {
+                if ($envKey) {
+                    $envKey.DeleteValue($name, $false)
+                } else {
+                    [System.Environment]::SetEnvironmentVariable($name, $null, "User")
+                }
+                $cleared++
+            }
         }
+    } finally {
+        if ($envKey) { $envKey.Dispose() }
     }
     if ($cleared -gt 0) { Invoke-WinINetAndEnvBroadcast }
     return $cleared

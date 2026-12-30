@@ -632,11 +632,15 @@ namespace ChatGptProxy.Core
                 ? string.Join(",", bypassList.ToArray())
                 : "localhost,127.0.0.1,::1";
 
-            Environment.SetEnvironmentVariable("HTTP_PROXY", cleanUrl, EnvironmentVariableTarget.User);
-            Environment.SetEnvironmentVariable("HTTPS_PROXY", cleanUrl, EnvironmentVariableTarget.User);
-            Environment.SetEnvironmentVariable("ALL_PROXY", cleanUrl, EnvironmentVariableTarget.User);
-            Environment.SetEnvironmentVariable("NO_PROXY", noProxy, EnvironmentVariableTarget.User);
-            Environment.SetEnvironmentVariable("NODE_USE_ENV_PROXY", "1", EnvironmentVariableTarget.User);
+            string[,] pairs = new string[,]
+            {
+                { "HTTP_PROXY", cleanUrl },
+                { "HTTPS_PROXY", cleanUrl },
+                { "ALL_PROXY", cleanUrl },
+                { "NO_PROXY", noProxy },
+                { "NODE_USE_ENV_PROXY", "1" }
+            };
+            WriteUserEnvVarBatch(pairs);
 
             BroadcastEnvironmentChange();
             AppLogger.Info("Launcher", string.Format("已写入用户级代理环境变量: {0} (NO_PROXY={1})", cleanUrl, noProxy));
@@ -644,12 +648,49 @@ namespace ChatGptProxy.Core
 
         public static void ClearUserProxyEnv()
         {
+            string[,] pairs = new string[ProxyEnvVarNames.Length, 2];
             for (int i = 0; i < ProxyEnvVarNames.Length; i++)
             {
-                Environment.SetEnvironmentVariable(ProxyEnvVarNames[i], null, EnvironmentVariableTarget.User);
+                pairs[i, 0] = ProxyEnvVarNames[i];
+                pairs[i, 1] = null;
             }
+            WriteUserEnvVarBatch(pairs);
+
             BroadcastEnvironmentChange();
             AppLogger.Info("Launcher", "已清理用户级代理环境变量 (HTTP_PROXY/HTTPS_PROXY/ALL_PROXY/NO_PROXY/NODE_USE_ENV_PROXY)。");
+        }
+
+        private static void WriteUserEnvVarBatch(string[,] pairs)
+        {
+            // Direct HKCU\Environment write avoids .NET SetEnvironmentVariable(..., User) running a synchronous
+            // 5s+ HWND_BROADCAST WM_SETTINGCHANGE stall per variable, followed by a single async broadcast.
+            using (RegistryKey envKey = Registry.CurrentUser.CreateSubKey("Environment"))
+            {
+                for (int i = 0; i < pairs.GetLength(0); i++)
+                {
+                    string name = pairs[i, 0];
+                    string val = pairs[i, 1];
+                    try
+                    {
+                        Environment.SetEnvironmentVariable(name, val, EnvironmentVariableTarget.Process);
+                    }
+                    catch (Exception)
+                    {
+                    }
+
+                    if (envKey != null)
+                    {
+                        if (val == null)
+                        {
+                            envKey.DeleteValue(name, false);
+                        }
+                        else
+                        {
+                            envKey.SetValue(name, val, RegistryValueKind.String);
+                        }
+                    }
+                }
+            }
         }
 
         public static LaunchResult Launch(ProxyConfig cfg, int effectiveProxyPort, bool modifyUserEnv)

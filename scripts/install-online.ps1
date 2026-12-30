@@ -893,10 +893,22 @@ function Invoke-UninstallFlow {
         if (Test-Path -LiteralPath $cliExe -PathType Leaf) {
             & $cliExe --restore | Out-Null
         }
-        foreach ($ev in $script:ProxyEnvVarNames) {
-            if ($null -ne [System.Environment]::GetEnvironmentVariable($ev, "User")) {
-                [System.Environment]::SetEnvironmentVariable($ev, $null, "User")
+        $envKey = $null
+        try {
+            $envKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment", $true)
+        } catch { $envKey = $null }
+        try {
+            foreach ($ev in $script:ProxyEnvVarNames) {
+                if ($null -ne [System.Environment]::GetEnvironmentVariable($ev, "User")) {
+                    if ($envKey) {
+                        $envKey.DeleteValue($ev, $false)
+                    } else {
+                        [System.Environment]::SetEnvironmentVariable($ev, $null, "User")
+                    }
+                }
             }
+        } finally {
+            if ($envKey) { $envKey.Dispose() }
         }
     }
 
